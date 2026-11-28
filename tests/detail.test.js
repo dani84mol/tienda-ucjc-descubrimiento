@@ -14,6 +14,7 @@ const {
   EVENTO_ANADIR_AL_CARRITO,
   EVENTO_CAMPANA_CAMBIADA,
   EVENTO_MONEDA_CAMBIADA,
+  EVENTO_SESION_CAMBIADA,
 } = await import('../src/main.js');
 
 after(() => {
@@ -32,8 +33,6 @@ test('anadirAlCarrito emite ucjc:descubrimiento:anadir-al-carrito@1 con el detai
   const escucharEvento = (evento) => { eventoRecibido = evento; };
   window.addEventListener(EVENTO_ANADIR_AL_CARRITO, escucharEvento);
 
-  componente.notificarCampana = () => {};
-  componente.notificarMoneda = () => {};
   componente.precioEnEuros = (p) => {
     assert.equal(p, producto);
     return 24.50;
@@ -98,4 +97,52 @@ test('notificarMoneda emite ucjc:descubrimiento:moneda-cambiada@1 con el detail 
   assert.equal(eventoRecibido.type, 'ucjc:descubrimiento:moneda-cambiada@1');
   assert.equal(eventoRecibido.detail.moneda, 'GBP');
   assert.ok(!Number.isNaN(Date.parse(eventoRecibido.detail.momento)), 'momento debe ser ISO 8601 válido');
+});
+
+test('al montarse con ucjcCampus emite campaña y moneda iniciales, escucha sesión y limpia al desmontar', () => {
+  const emitidos = [];
+  const quitados = [];
+  window.ucjcCampus = {
+    version: '1',
+    emitir(nombre, detail) {
+      emitidos.push({ nombre, detail });
+    },
+    escuchar(nombre, fn) {
+      window.addEventListener(nombre, fn);
+      return () => {
+        quitados.push(nombre);
+        window.removeEventListener(nombre, fn);
+      };
+    },
+  };
+
+  const componente = document.createElement('ucjc-descubrimiento');
+  document.body.appendChild(componente);
+
+  assert.deepEqual(
+    emitidos.map((e) => e.nombre),
+    [EVENTO_CAMPANA_CAMBIADA, EVENTO_MONEDA_CAMBIADA]
+  );
+
+  window.dispatchEvent(
+    new CustomEvent(EVENTO_SESION_CAMBIADA, {
+      detail: { autenticado: true, usuario: { id: 'u-admin', email: 'admin@ucjc.edu', nombre: 'Admin' } },
+    })
+  );
+  assert.equal(componente.estado.esAdmin, true);
+
+  componente.remove();
+  assert.deepEqual(quitados, [EVENTO_SESION_CAMBIADA]);
+  delete window.ucjcCampus;
+});
+
+test('el CSS cumple presentacion-campus@1 (sin !important ni colores sueltos)', () => {
+  const componente = document.createElement('ucjc-descubrimiento');
+  document.body.appendChild(componente);
+  const hoja = componente.shadowRoot.querySelector('style').textContent;
+
+  assert.equal(hoja.includes('!important'), false);
+  const sueltos = hoja.match(/(?<!var\(--ucjc-[a-z-]+,\s*)(#[0-9a-fA-F]{3,8}\b|rgba?\()/g);
+  assert.equal(sueltos, null);
+  componente.remove();
 });

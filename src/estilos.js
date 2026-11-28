@@ -55,7 +55,7 @@ export const ESTILOS = `
     display: block;
     min-height: 100vh;
     font-family: var(--fuente-sans);
-    font-size: 15px;
+    font-size: 1rem;
     line-height: 1.5;
     color: var(--texto);
     background: var(--fondo);
@@ -576,6 +576,29 @@ export const ESTILOS = `
     box-shadow: 0 0 0 3px color-mix(in srgb, var(--azul-claro) 20%, transparent);
   }
 
+  .form-producto {
+    display: flex;
+    flex-direction: column;
+    gap: var(--espacio);
+  }
+  .form-producto input,
+  .form-producto select {
+    width: 100%;
+    padding: 0.4rem;
+  }
+  .form-acciones {
+    display: flex;
+    gap: 0.5rem;
+    margin-top: var(--espacio-lg);
+  }
+  .form-acciones button {
+    flex: 1;
+    margin-top: 0;
+  }
+  .btn-editar-modal {
+    margin-top: 0.5rem;
+  }
+
   .btn-cerrar-modal {
     margin-top: .5rem;
     padding: .7rem;
@@ -608,7 +631,7 @@ export const ESTILOS = `
   .aviso.eliminado { background: var(--peligro); }
 
   /* ==========================================================
-     10. FOCO Y ANIMACIONES (sin !important)
+     10. FOCO Y ANIMACIONES
      ========================================================== */
   button:focus-visible, input:focus-visible, select:focus-visible {
     outline: 2px solid var(--azul-claro);
@@ -641,7 +664,7 @@ export const ESTILOS = `
     .tarjeta:nth-child(4) { animation-delay: 90ms; }
     .tarjeta:nth-child(n+5) { animation-delay: 120ms; }
     .tarjeta .imagen { transition: transform var(--medio); }
-    .modal-overlay { animation: aparecer 180ms ease-out; }
+    .modal-overlay { animation: aparecer 180ms var(--ucjc-ease, ease-out); }
     .modal-contenido { animation: subir 260ms var(--ucjc-ease, cubic-bezier(.22, 1, .36, 1)); }
   }
 

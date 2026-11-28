@@ -4,11 +4,14 @@ import { ESTILOS } from './estilos.js';
 export const EVENTO_ANADIR_AL_CARRITO = 'ucjc:descubrimiento:anadir-al-carrito@1';
 export const EVENTO_CAMPANA_CAMBIADA = 'ucjc:descubrimiento:campana-cambiada@1';
 export const EVENTO_MONEDA_CAMBIADA = 'ucjc:descubrimiento:moneda-cambiada@1';
+export const EVENTO_SESION_CAMBIADA = 'ucjc:identidad:sesion-cambiada@1';
 
 const PRECIO_MAXIMO = { EUR: 60, USD: 70, GBP: 50 };
 const TASA_GBP = 0.8345;
 
 class UcjcDescubrimiento extends HTMLElement {
+  #quitar = [];
+
   constructor() {
     super();
     this.attachShadow({ mode: 'open' });
@@ -38,6 +41,23 @@ class UcjcDescubrimiento extends HTMLElement {
       window.dispatchEvent(new CustomEvent(nombre, { detail }));
     }
   }
+
+  escucharEvento(nombre, manejador) {
+    if (window.ucjcCampus?.version === '1' && typeof window.ucjcCampus.escuchar === 'function') {
+      return window.ucjcCampus.escuchar(nombre, manejador);
+    }
+    window.addEventListener(nombre, manejador);
+    return () => window.removeEventListener(nombre, manejador);
+  }
+
+  #onSesion = (e) => {
+    const d = e.detail || {};
+    const u = d.autenticado === true && d.usuario && d.usuario.id != null ? d.usuario : null;
+    this.estado.usuarioActivo = u;
+    this.estado.esAdmin = Boolean(u?.email?.includes('admin'));
+    this.actualizarBarraAdmin();
+    this.pintarProductos();
+  };
 
   precioBaseProducto(producto) {
     if (this.estado.moneda === 'USD') return producto.precioUSD;
@@ -98,8 +118,15 @@ class UcjcDescubrimiento extends HTMLElement {
     this.pintarEstructura();
     this.conectarEventos();
     this.pintarProductos();
+    this.#quitar.forEach((q) => q());
+    this.#quitar = [this.escucharEvento(EVENTO_SESION_CAMBIADA, this.#onSesion)];
     this.notificarCampana();
     this.notificarMoneda();
+  }
+
+  disconnectedCallback() {
+    this.#quitar.forEach((q) => q());
+    this.#quitar = [];
   }
 
   pintarEstructura() {
@@ -225,19 +252,19 @@ class UcjcDescubrimiento extends HTMLElement {
           ${
             this.estado.esAdmin && (esNuevo || prod.editando)
               ? `
-                <form id="form-producto" style="display: flex; flex-direction: column; gap: 0.75rem;">
-                  <label>Nombre: <input type="text" name="nombre" value="${esNuevo ? '' : prod.nombre}" required style="width:100%; padding:0.4rem;" /></label>
-                  <label>Precio (€): <input type="number" step="0.01" name="precioEUR" value="${esNuevo ? '' : prod.precioEUR}" required style="width:100%; padding:0.4rem;" /></label>
-                  <label>Precio ($): <input type="number" min="0" step="0.01" name="precioUSD" value="${esNuevo ? '' : prod.precioUSD}" required style="width:100%; padding:0.4rem;" /></label>
-                  <label>Precio (£): <input type="number" min="0" step="0.01" name="precioGBP" value="${esNuevo ? '' : (prod.precioGBP ?? '')}" required style="width:100%; padding:0.4rem;" /></label>
+                <form id="form-producto" class="form-producto">
+                  <label>Nombre: <input type="text" name="nombre" value="${esNuevo ? '' : prod.nombre}" required /></label>
+                  <label>Precio (€): <input type="number" step="0.01" name="precioEUR" value="${esNuevo ? '' : prod.precioEUR}" required /></label>
+                  <label>Precio ($): <input type="number" min="0" step="0.01" name="precioUSD" value="${esNuevo ? '' : prod.precioUSD}" required /></label>
+                  <label>Precio (£): <input type="number" min="0" step="0.01" name="precioGBP" value="${esNuevo ? '' : (prod.precioGBP ?? '')}" required /></label>
                   <label>Categoría: 
-                    <select name="categoria" style="width:100%; padding:0.4rem;">
+                    <select name="categoria">
                       ${CATEGORIAS.map((c) => `<option value="${c.id}" ${prod.categoria === c.id ? 'selected' : ''}>${c.nombre}</option>`).join('')}
                     </select>
                   </label>
-                  <div style="display: flex; gap: 0.5rem; margin-top: 1rem;">
-                    <button type="submit" class="btn-admin" style="flex:1;">Guardar</button>
-                    <button type="button" class="btn-cerrar-modal" data-accion="cerrar" style="flex:1; margin-top:0;">Cancelar</button>
+                  <div class="form-acciones">
+                    <button type="submit" class="btn-admin">Guardar</button>
+                    <button type="button" class="btn-cerrar-modal" data-accion="cerrar">Cancelar</button>
                   </div>
                 </form>
               `
@@ -248,7 +275,7 @@ class UcjcDescubrimiento extends HTMLElement {
                 <p>Vista detallada del producto dentro del micro-frontend de Descubrimiento.</p>
                 ${
                   this.estado.esAdmin
-                    ? `<button type="button" class="btn-admin" data-accion="pasar-a-editar" style="margin-top:0.5rem;">Modificar / Editar este producto</button>`
+                    ? `<button type="button" class="btn-admin btn-editar-modal" data-accion="pasar-a-editar">Modificar / Editar este producto</button>`
                     : ''
                 }
                 <button type="button" class="btn-cerrar-modal" data-accion="cerrar">Cerrar</button>
@@ -429,8 +456,8 @@ class UcjcDescubrimiento extends HTMLElement {
   }
 
   limpiarFiltros() {
-    const { moneda, listaProductos, usuarioActivo, modoBlackFriday } = this.estado;
-    this.estado = { ...this.estadoInicial(), moneda, listaProductos, usuarioActivo, modoBlackFriday, precioMax: PRECIO_MAXIMO[moneda] };
+    const { moneda, listaProductos, usuarioActivo, esAdmin, modoBlackFriday } = this.estado;
+    this.estado = { ...this.estadoInicial(), moneda, listaProductos, usuarioActivo, esAdmin, modoBlackFriday, precioMax: PRECIO_MAXIMO[moneda] };
     const raiz = this.shadowRoot;
     raiz.querySelector('input[name="q"]').value = '';
     raiz.querySelector('input[name="precio"]').max = this.estado.precioMax;
@@ -491,15 +518,12 @@ class UcjcDescubrimiento extends HTMLElement {
   }
 
   anadirAlCarrito(producto) {
-    this.notificarCampana();
-    this.notificarMoneda();
     this.emitirEvento(EVENTO_ANADIR_AL_CARRITO, {
       productoId: producto.id,
       nombre: producto.nombre,
       precio: this.precioEnEuros(producto),
       cantidad: 1,
     });
-    console.log(`Emitido ${EVENTO_ANADIR_AL_CARRITO} 🛒`, producto.nombre);
     this.mostrarAviso(`✅ Producto añadido: ${producto.nombre} — ${this.formatearPrecio(this.precioProducto(producto))}`, 'anadido');
   }
 
@@ -518,5 +542,5 @@ if (!customElements.get('ucjc-descubrimiento')) {
 
 export default {
   nombre: 'descubrimiento',
-  version: '0.2.1'
+  version: '0.2.16',
 };
