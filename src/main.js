@@ -211,24 +211,30 @@ class UcjcDescubrimiento extends HTMLElement {
     this.actualizarModal();
   }
 
-  actualizarBarraAdmin() {
-    const contenedorAdmin = this.shadowRoot.querySelector('#admin-bar-container');
+ actualizarBarraAdmin() {
     const usuario = this.estado.usuarioActivo;
 
+    // 1. Actualiza la píldora "Usuario" de la cabecera superior izquierda (fallback del slot)
+    const huecoUsuario = this.shadowRoot.querySelector('.lateral-izq .hueco');
+    if (huecoUsuario) {
+      huecoUsuario.textContent = usuario
+        ? `👤 ${usuario.nombre || usuario.email}`
+        : 'Invitado';
+      huecoUsuario.title = usuario
+        ? `Sesión iniciada: ${usuario.nombre || usuario.email}`
+        : 'Sin sesión iniciada';
+    }
+
+    // 2. La franja inferior solo se muestra si hay permisos de administración
+    const contenedorAdmin = this.shadowRoot.querySelector('#admin-bar-container');
     if (!this.estado.esAdmin) {
-      contenedorAdmin.innerHTML = `
-        <div class="barra-admin" role="status">
-          <span>${usuario
-            ? `👤 Sesión iniciada: ${usuario.nombre || usuario.email}`
-            : 'Navegando como invitado'}</span>
-        </div>
-      `;
+      contenedorAdmin.innerHTML = '';
       return;
     }
 
     contenedorAdmin.innerHTML = `
-      <div class="barra-admin">
-        <span>⚙️ Panel de Administración activo (${usuario?.nombre || usuario?.email || 'Admin'})</span>
+      <div class="barra-admin" role="status">
+        <span>⚙️ Panel de Administración (${usuario?.nombre || usuario?.email || 'Admin'})</span>
         <button type="button" class="btn-admin" data-accion="nuevo-producto">+ Añadir Producto</button>
       </div>
     `;

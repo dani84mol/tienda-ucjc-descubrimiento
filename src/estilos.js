@@ -88,6 +88,10 @@ export const ESTILOS = `
   .lateral-izq { justify-content: flex-start; }
   .lateral-der { justify-content: flex-end; }
   .hueco {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     padding: .45rem .9rem;
     border: 1px solid color-mix(in srgb, var(--texto-inverso) 18%, transparent);
     border-radius: var(--r-full);
