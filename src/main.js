@@ -4,6 +4,7 @@ import { ESTILOS } from './estilos.js';
 export const EVENTO_ANADIR_AL_CARRITO = 'ucjc:descubrimiento:anadir-al-carrito@1';
 export const EVENTO_CAMPANA_CAMBIADA = 'ucjc:descubrimiento:campana-cambiada@1';
 export const EVENTO_MONEDA_CAMBIADA = 'ucjc:descubrimiento:moneda-cambiada@1';
+export const EVENTO_SELECCION_CAMBIADA = 'ucjc:descubrimiento:seleccion-cambiada@1';
 export const EVENTO_SESION_CAMBIADA = 'ucjc:identidad:sesion-cambiada@1';
 
 const PRECIO_MAXIMO = { EUR: 60, USD: 70, GBP: 50 };
@@ -284,7 +285,10 @@ class UcjcDescubrimiento extends HTMLElement {
                     ? `<button type="button" class="btn-admin btn-editar-modal" data-accion="pasar-a-editar">Modificar / Editar este producto</button>`
                     : ''
                 }
-                <button type="button" class="btn-cerrar-modal" data-accion="cerrar">Cerrar</button>
+                <div class="acciones-modal">
+                  <button type="button" class="btn-anadir btn-anadir-modal" data-accion="anadir-modal">Añadir al carrito</button>
+                  <button type="button" class="btn-cerrar-modal" data-accion="cerrar">Cerrar</button>
+                </div>
               `
           }
         </div>
@@ -382,6 +386,7 @@ class UcjcDescubrimiento extends HTMLElement {
       if (boton.dataset.accion === 'ver') {
         this.estado.productoSeleccionado = { ...producto, editando: false };
         this.actualizarModal();
+        this.emitirSeleccion(producto);
       }
       if (boton.dataset.accion === 'editar') {
         this.estado.productoSeleccionado = { ...producto, editando: true };
@@ -398,6 +403,12 @@ class UcjcDescubrimiento extends HTMLElement {
 
     raiz.querySelector('#modal-container').addEventListener('click', (e) => {
       if (e.target.closest('.modal-contenido') && !e.target.closest('[data-accion="cerrar"]')) {
+        if (e.target.closest('[data-accion="anadir-modal"]')) {
+          const sel = this.estado.productoSeleccionado;
+          const producto = this.estado.listaProductos.find((p) => p.id === sel.id) ?? sel;
+          this.anadirAlCarrito(producto);
+          return;
+        }
         const accionEditar = e.target.closest('[data-accion="pasar-a-editar"]');
         if (accionEditar) {
           this.estado.productoSeleccionado.editando = true;
@@ -406,8 +417,10 @@ class UcjcDescubrimiento extends HTMLElement {
         return;
       }
 
+      const habiaFicha = this.estado.productoSeleccionado && this.estado.productoSeleccionado.id !== 'nuevo';
       this.estado.productoSeleccionado = null;
       this.actualizarModal();
+      if (habiaFicha) this.emitirSeleccion(null);
     });
 
     raiz.querySelector('#modal-container').addEventListener('submit', (e) => {
@@ -523,6 +536,15 @@ class UcjcDescubrimiento extends HTMLElement {
       : `<p class="vacio">No hay productos con estos filtros.</p>`;
   }
 
+  emitirSeleccion(producto) {
+    this.emitirEvento(EVENTO_SELECCION_CAMBIADA, {
+      productoId: producto ? producto.id : null,
+      nombre: producto ? producto.nombre : null,
+      precio: producto ? this.precioEnEuros(producto) : null,
+      momento: new Date().toISOString(),
+    });
+  }
+
   anadirAlCarrito(producto) {
     this.emitirEvento(EVENTO_ANADIR_AL_CARRITO, {
       productoId: producto.id,
@@ -549,4 +571,4 @@ if (!customElements.get('ucjc-descubrimiento')) {
 export default {
   nombre: 'descubrimiento',
   version: '0.2.16',
-};
+};

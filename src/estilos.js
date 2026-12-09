@@ -614,6 +614,9 @@ export const ESTILOS = `
     cursor: pointer;
   }
   .btn-cerrar-modal:hover { background: var(--borde); }
+  .acciones-modal { display: flex; flex-direction: column; gap: .5rem; margin-top: .5rem; }
+  .acciones-modal .btn-cerrar-modal { margin-top: 0; }
+  .btn-anadir-modal { width: 100%; padding: .7rem; border-radius: var(--r-full); font: inherit; font-weight: 600; cursor: pointer; }
 
   .aviso {
     position: fixed;
