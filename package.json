@@ -1,6 +1,6 @@
 {
   "name": "tienda-ucjc-descubrimiento",
-  "version": "0.2.19",
+  "version": "0.2.23",
   "private": true,
   "type": "module",
   "scripts": {

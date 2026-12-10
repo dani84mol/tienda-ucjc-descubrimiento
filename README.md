@@ -8,7 +8,7 @@ Repositorio del micro-frontend de **Descubrimiento** para el proyecto conjunto *
 
 - **Pieza:** Descubrimiento — Variante A (Catálogo, búsqueda, campañas, multimoneda y ficha de producto).
 - **Custom Element:** `<ucjc-descubrimiento>`
-- **Versión actual:** `0.2.18`
+- **Versión del componente en esta rama:** `0.2.23`
 - **Conformidad de presentación:** `ucjc-presentacion-campus@1`
 - **Responsable:** Daniel Molina Vitón
 - **Integrantes:**
@@ -51,7 +51,7 @@ Desde la carpeta del proyecto:
     npm ci
     npm run dev
 
-Abrir la dirección que indique Vite en la terminal.
+Vite abre la demo de desarrollo en `/tienda-ucjc-descubrimiento/dev.html`. Si el navegador no se abre, añade `dev.html` a la URL local que imprime Vite. Esta página carga `src/main.js`.
 
 ---
 
@@ -70,10 +70,10 @@ La compilación genera la carpeta `dist` con el módulo de integración `dist/re
 
 ## 6. Integración
 
-Cargar el módulo e incluir el Custom Element apuntando a la versión fijada `v0.2.18`:
+El siguiente ejemplo carga la entrega anterior `v0.2.22`. Cuando se publique la versión que incorpora las preferencias, sustituye ese tag por el que genere el workflow.
 
     <ucjc-descubrimiento></ucjc-descubrimiento>
-    <script type="module" src="https://dani84mol.github.io/tienda-ucjc-descubrimiento/v0.2.18/remote.js"></script>
+    <script type="module" src="https://dani84mol.github.io/tienda-ucjc-descubrimiento/v0.2.22/remote.js"></script>
 
 ---
 
@@ -84,7 +84,7 @@ El componente se comunica a través del bus oficial del shell (`window.ucjcCampu
 ### Eventos emitidos
 
 1. **`ucjc:descubrimiento:anadir-al-carrito@1`**  
-   Se emite al pulsar **Añadir** en una tarjeta. El precio viaja siempre en euros (`EUR`) con el descuento de campaña ya aplicado si está activa:
+   Se emite al añadir desde una tarjeta o desde su ficha. El precio viaja siempre en euros (`EUR`) con el descuento de campaña ya aplicado si está activa:
 
        {
          "productoId": "prod-101",
@@ -111,9 +111,44 @@ El componente se comunica a través del bus oficial del shell (`window.ucjcCampu
          "momento": "2026-11-28T18:00:00.000Z"
        }
 
+4. **`ucjc:descubrimiento:seleccion-cambiada@1`**
+   Abrir una ficha anuncia `productoId`, `nombre`, `precio` en euros y `momento`. Cerrar la ficha anuncia los tres primeros campos con valor `null`. El nombre del producto que reciben los consumidores se mantiene en su forma original aunque la ficha esté en inglés.
+
 ### Eventos escuchados
 
 - **`ucjc:identidad:sesion-cambiada@1`**: actualiza la barra superior de estado de sesión y habilita los controles de administración si el correo corresponde a un administrador. El listener se registra al conectarse al DOM y se libera automáticamente en `disconnectedCallback()`.
+
+#### Preferencias de Identidad
+
+Descubrimiento A consume `ucjc:identidad:preferencias-cambiadas@1` cuando Identidad anuncia las preferencias al cargar o al cambiarlas. Cada montaje registra una suscripción en `ucjcCampus.escuchar` (v1), o en `window` para la demo aislada. El desmontaje libera esa suscripción y la de sesión. [Contrato firmado](https://github.com/cesar-andress/tienda-ucjc-contratos/blob/main/eventos/ucjc-identidad-preferencias-cambiadas%401.md)
+
+| Campo obligatorio de `detail` | Comportamiento |
+| --- | --- |
+| `idioma` | Código BCP 47. El catálogo ofrece español e inglés, incluidas variantes como `en-GB`. Los demás idiomas usan español. |
+| `densidad` | `comoda` o `compacta`. En modo compacto disminuyen la altura de las imágenes, el relleno de las tarjetas y la separación de la rejilla. |
+| `momento` | Fecha ISO 8601. Se admiten las marcas UTC de `toISOString()` y las que llevan desplazamiento, como `2026-12-09T16:20:00+01:00`. |
+
+La vista inicial usa español y densidad cómoda. Si un campo obligatorio falta o es inválido, se mantienen las preferencias anteriores. La consola identifica la recepción con `[evento ucjc]`. Cambiar las preferencias conserva la consulta enviada, el texto que se está escribiendo, los filtros, el orden, la moneda, la campaña y la ficha abierta. Limpiar los filtros conserva las preferencias.
+
+La búsqueda reconoce el nombre del artículo en ambos idiomas. La ordenación alfabética usa los nombres del idioma visible. Los productos creados o renombrados en administración muestran el nombre introducido por el administrador.
+
+#### Prueba manual en la demo local
+
+1. Ejecuta `npm run dev`. Selecciona GBP, activa Black Friday y filtra por Ropa.
+2. En la consola del navegador, ejecuta el siguiente bloque.
+
+```js
+function anunciarPreferencias(idioma, densidad) {
+  window.dispatchEvent(new CustomEvent('ucjc:identidad:preferencias-cambiadas@1', {
+    detail: { idioma, densidad, momento: new Date().toISOString() },
+  }));
+}
+anunciarPreferencias('en', 'compacta');
+```
+
+3. Comprueba que aparecen **Clothing**, **Clear filters** y **Disable Black Friday**, que las tarjetas son más bajas y que sigue seleccionado GBP. Abre una ficha y pulsa **Add to cart** para ver el aviso en inglés.
+4. Ejecuta `anunciarPreferencias('es', 'comoda')` con la ficha abierta. El título, los botones y el formato del precio vuelven al español. Prueba también `anunciarPreferencias('lt', 'compacta')` para ver el idioma de reserva.
+5. Para comprobar el artefacto de entrega, ejecuta `npm run build` y `npm run preview`. Abre la **raíz** de la URL de preview que imprime Vite y repite la prueba.
 
 ### Conformidad visual (`ucjc-presentacion-campus@1`)
 
@@ -125,9 +160,10 @@ El componente se comunica a través del bus oficial del shell (`window.ucjcCampu
 ## 8. Estructura
 
 - `src/main.js`: componente `<ucjc-descubrimiento>`, ciclo de vida y bus de eventos.
+- `src/preferencias.js`: validación del evento, selección de idioma y traducciones de la interfaz.
 - `src/productos.js`: catálogo base, categorías, tallas y precios por divisa.
 - `src/estilos.js`: hoja de estilos encapsulada conforme a `ucjc-presentacion-campus@1`.
-- `tests/detail.test.js`: suite de pruebas de eventos, ciclo de vida (`ucjcCampus`) y conformidad CSS.
+- `tests/detail.test.js`: pruebas de contratos, ciclo de vida con y sin campus, traducción, conservación de estado, administración y conformidad CSS.
 - `dev.html`: página de demostración para desarrollo y comprobación aislada.
 - `vite.config.js`: configuración de compilación de `remote.js`.
 - `.github/workflows/deploy.yml`: despliegue y versionado automático en GitHub Pages.
@@ -144,5 +180,5 @@ El despliegue se realiza automáticamente mediante GitHub Actions, manteniendo e
 
 ### Flujo de versiones
 
-1. **Incremento automático (Patch):** Cada `push` a `main` detecta la última etiqueta publicada, incrementa automáticamente el número de versión (`v0.2.1` → `v0.2.2` → ... → `v0.2.18`), crea el tag en el repositorio y despliega tanto la subcarpeta de la nueva versión como la raíz (`latest`) sin sobrescribir entregas anteriores.
-2. **Salto de versión manual (Minor / Major):** Para iniciar una nueva serie (por ejemplo `v0.3.0`), basta con actualizar la versión y subir el tag desde local (`git tag v0.3.0 && git push origin v0.3.0`).
+1. **Incremento automático (Patch):** Cada `push` a `main` detecta la última etiqueta publicada, incrementa automáticamente el número de versión dentro de la serie `v0.2.*`, crea el tag en el repositorio y despliega tanto la subcarpeta de la nueva versión como la raíz (`latest`) sin sobrescribir entregas anteriores.
+2. **Comprobación de la entrega.** Tras integrar el PR autorizado en `main`, comprueba el resultado de *Deploy to GitHub Pages*, el tag generado y la demo servida desde ese tag. Actualiza la referencia del shell a esa URL y prueba el evento emitido por Identidad y la recepción del carrito en Compra.

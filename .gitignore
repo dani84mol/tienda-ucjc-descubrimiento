@@ -22,3 +22,7 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Herramientas locales de la práctica
+/aplicar_preferencias_local.py
+__pycache__/

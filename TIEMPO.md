@@ -148,3 +148,7 @@ no a la mediana.
 
 El tiempo real de cada semana y la tarea con mayor desviación
 se completarán en la hoja C tras revisar el trabajo del equipo.
+
+## Descubrimiento A · 10 de diciembre de 2026
+
+Implementación de `ucjc:identidad:preferencias-cambiadas@1`, traducción del catálogo y densidad compacta. Se comprobó el ciclo de vida de los listeners, la conservación de estado, la compilación y la presentación en Chrome a 390 y 1280 píxeles. La dedicación del equipo a esta tarea queda pendiente de consignar. Los totales históricos se mantienen hasta disponer de esa medición.

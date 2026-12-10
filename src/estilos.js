@@ -431,6 +431,17 @@ export const ESTILOS = `
     background: var(--superficie);
     box-shadow: var(--sombra-sm);
   }
+  :host([data-densidad="compacta"]) .rejilla {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 180px), 1fr));
+    gap: calc(var(--espacio) / 2);
+  }
+  :host([data-densidad="compacta"]) .tarjeta { padding: calc(var(--espacio) / 3); }
+  :host([data-densidad="compacta"]) .tarjeta .imagen { aspect-ratio: 2 / 1; }
+  :host([data-densidad="compacta"]) .tarjeta .info {
+    gap: calc(var(--espacio) / 4);
+    padding: calc(var(--espacio) / 2) calc(var(--espacio) / 4);
+  }
+  :host([data-densidad="compacta"]) .tarjeta .acciones { padding-top: calc(var(--espacio) / 2); }
   .tarjeta:hover {
     transform: translateY(-4px);
     border-color: var(--borde-fuerte);
@@ -735,6 +746,7 @@ export const ESTILOS = `
     .cuerpo { grid-template-columns: 1fr; padding: 1rem 1rem 3rem; }
     .filtros { position: static; }
     .rejilla { grid-template-columns: repeat(2, 1fr); gap: .85rem; }
+    :host([data-densidad="compacta"]) .rejilla { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .tarjeta { padding: .45rem; }
     .tarjeta .acciones { flex-direction: column; }
     .btn-ver { min-width: 0; }
