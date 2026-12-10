@@ -1,11 +1,10 @@
 import { defineConfig } from 'vite';
 import fs from 'node:fs';
 
-const pkg = JSON.parse(fs.readFileSync('./package.json', 'utf8'));
-const version = `v${pkg.version}`;
-
 export default defineConfig(({ command }) => ({
   base: command === 'serve' ? '/tienda-ucjc-descubrimiento/' : './',
+  server: { open: '/tienda-ucjc-descubrimiento/dev.html' },
+  preview: { open: false },
   build: {
     outDir: 'dist',
     emptyOutDir: true,
@@ -16,7 +15,7 @@ export default defineConfig(({ command }) => ({
     },
     rollupOptions: {
       output: {
-        inlineDynamicImports: true,
+        codeSplitting: false,
       },
     },
   },
@@ -28,7 +27,7 @@ export default defineConfig(({ command }) => ({
         if (fs.existsSync(htmlOrigen)) {
           const html = fs
             .readFileSync(htmlOrigen, 'utf8')
-            .replace('/tienda-ucjc-descubrimiento/remote.js', './remote.js');
+            .replace('./src/main.js', './remote.js');
           fs.writeFileSync('dist/index.html', html);
         }
       },
