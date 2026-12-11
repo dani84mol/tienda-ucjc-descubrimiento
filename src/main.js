@@ -13,6 +13,9 @@ export const EVENTO_CAMPANA_CAMBIADA = 'ucjc:descubrimiento:campana-cambiada@1';
 export const EVENTO_MONEDA_CAMBIADA = 'ucjc:descubrimiento:moneda-cambiada@1';
 export const EVENTO_SELECCION_CAMBIADA = 'ucjc:descubrimiento:seleccion-cambiada@1';
 export const EVENTO_SESION_CAMBIADA = 'ucjc:identidad:sesion-cambiada@1';
+// Firmado el 09/12 (contratos v0.2.16): Compra lo manda al pulsar «Ir a pagar»; Descubrimiento lo escucha.
+export const EVENTO_CHECKOUT_INICIADO = 'ucjc:compra:checkout-iniciado@1';
+const MONEDAS_CHECKOUT = ['EUR', 'USD', 'GBP'];
 
 const PRECIO_MAXIMO = { EUR: 60, USD: 70, GBP: 50 };
 const TASA_GBP = 0.8345;
@@ -41,6 +44,7 @@ class UcjcDescubrimiento extends HTMLElement {
       productoSeleccionado: null,
       usuarioActivo: null,
       esAdmin: false,
+      pagoEnCurso: null, // { totalLineas, totalImporte, moneda } mientras Compra tiene un pago abierto
       listaProductos: PRODUCTOS.map((p) => ({ ...p, tallas: [...p.tallas] })),
     };
   }
@@ -92,6 +96,50 @@ class UcjcDescubrimiento extends HTMLElement {
     this.actualizarBarraAdmin();
     this.pintarProductos();
   };
+
+  // ---------- Escucha: checkout-iniciado@1 ----------
+  // Reacción visible: franja «Pago en curso» y «Añadir» en pausa para no duplicar el pedido.
+  #onCheckout = (e) => {
+    const d = e.detail || {};
+    const valido = Number.isInteger(d.totalLineas) && d.totalLineas >= 1 &&
+      Number.isFinite(d.totalImporte) && d.totalImporte >= 0 &&
+      MONEDAS_CHECKOUT.includes(d.moneda) &&
+      typeof d.momento === 'string' && !Number.isNaN(Date.parse(d.momento));
+    if (!valido) {
+      console.warn('[evento ucjc]', EVENTO_CHECKOUT_INICIADO, 'Datos que no cumplen el contrato; se ignora', d);
+      return;
+    }
+    console.log('[evento ucjc]', EVENTO_CHECKOUT_INICIADO, d);
+    this.estado.pagoEnCurso = { totalLineas: d.totalLineas, totalImporte: d.totalImporte, moneda: d.moneda };
+    this.pintarPago();
+    this.pintarProductos();
+    this.actualizarModal();
+  };
+
+  seguirComprando() {
+    this.estado.pagoEnCurso = null;
+    this.pintarPago();
+    this.pintarProductos();
+    this.actualizarModal();
+  }
+
+  pintarPago() {
+    const franja = this.shadowRoot.querySelector('.pago-en-curso');
+    const pago = this.estado.pagoEnCurso;
+    if (!franja) return;
+    franja.hidden = !pago;
+    if (!pago) {
+      franja.innerHTML = '';
+      return;
+    }
+    const importe = new Intl.NumberFormat(this.estado.idioma === 'en' ? 'en-GB' : 'es-ES',
+      { style: 'currency', currency: pago.moneda }).format(pago.totalImporte);
+    const unidades = `${pago.totalLineas} ${this.t(pago.totalLineas === 1 ? 'artículo' : 'artículos')}`;
+    franja.innerHTML = `
+      <span>💳 <strong>${this.t('Pago en curso')}</strong>: ${unidades} · ${importe}</span>
+      <small>${this.t('«Añadir» está en pausa para no duplicar el pedido.')}</small>
+      <button type="button" data-accion="seguir-comprando">${this.t('Seguir comprando')}</button>`;
+  }
 
   precioBaseProducto(producto) {
     if (this.estado.moneda === 'USD') return producto.precioUSD;
@@ -159,6 +207,7 @@ class UcjcDescubrimiento extends HTMLElement {
     this.#quitar = [
       this.escucharEvento(EVENTO_SESION_CAMBIADA, this.#onSesion),
       this.escucharEvento(EVENTO_PREFERENCIAS, this.#onPreferencias),
+      this.escucharEvento(EVENTO_CHECKOUT_INICIADO, this.#onCheckout),
     ];
     this.notificarCampana();
     this.notificarMoneda();
@@ -201,6 +250,7 @@ class UcjcDescubrimiento extends HTMLElement {
         </div>
         <button type="button" class="boton-black-friday" aria-pressed="false"></button>
       </section>
+      <section class="pago-en-curso" role="status" aria-live="polite" hidden></section>
       <div id="admin-bar-container"></div>
 
       <nav class="navegacion" data-aria="Categorías">
@@ -275,6 +325,7 @@ class UcjcDescubrimiento extends HTMLElement {
       this.actualizarModal();
     }
     if (this.#avisoActivo) this.pintarAviso();
+    this.pintarPago();
   }
 
   actualizarBotonCampana() {
@@ -360,7 +411,7 @@ class UcjcDescubrimiento extends HTMLElement {
                     : ''
                 }
                 <div class="acciones-modal">
-                  <button type="button" class="btn-anadir btn-anadir-modal" data-accion="anadir-modal">${this.t('Añadir al carrito')}</button>
+                  <button type="button" class="btn-anadir btn-anadir-modal" data-accion="anadir-modal" ${this.estado.pagoEnCurso ? `disabled title="${this.t('Pago en curso')}"` : ''}>${this.t('Añadir al carrito')}</button>
                   <button type="button" class="btn-cerrar-modal" data-accion="cerrar">${this.t('Cerrar')}</button>
                 </div>
               `
@@ -441,6 +492,10 @@ class UcjcDescubrimiento extends HTMLElement {
     });
 
     raiz.querySelector('.limpiar').addEventListener('click', () => this.limpiarFiltros());
+
+    raiz.querySelector('.pago-en-curso').addEventListener('click', (e) => {
+      if (e.target.closest('[data-accion="seguir-comprando"]')) this.seguirComprando();
+    });
 
     raiz.querySelector('#admin-bar-container').addEventListener('click', (e) => {
       const btnAdmin = e.target.closest('[data-accion="nuevo-producto"]');
@@ -594,7 +649,7 @@ class UcjcDescubrimiento extends HTMLElement {
               <div class="precios-tarjeta">${this.detallePrecio(p)}</div>
               <div class="acciones">
                 <button class="btn-ver" data-accion="ver" data-id="${p.id}">${this.t('Ver')}</button>
-                <button class="btn-anadir" data-accion="anadir" data-id="${p.id}">${this.t('Añadir')}</button>
+                <button class="btn-anadir" data-accion="anadir" data-id="${p.id}" ${this.estado.pagoEnCurso ? `disabled title="${this.t('Pago en curso')}"` : ''}>${this.t('Añadir')}</button>
               </div>
               ${
                 this.estado.esAdmin
@@ -625,6 +680,8 @@ class UcjcDescubrimiento extends HTMLElement {
   }
 
   anadirAlCarrito(producto) {
+    // Con un pago en curso no se añade nada: evita duplicar productos en el pedido que se está pagando.
+    if (this.estado.pagoEnCurso) return;
     this.emitirEvento(EVENTO_ANADIR_AL_CARRITO, {
       productoId: producto.id,
       nombre: producto.nombre,

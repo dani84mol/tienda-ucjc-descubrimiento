@@ -629,6 +629,24 @@ export const ESTILOS = `
   .acciones-modal .btn-cerrar-modal { margin-top: 0; }
   .btn-anadir-modal { width: 100%; padding: .7rem; border-radius: var(--r-full); font: inherit; font-weight: 600; cursor: pointer; }
 
+  .pago-en-curso {
+    display: flex; flex-wrap: wrap; align-items: center; gap: var(--ucjc-space, 0.75rem);
+    margin: var(--ucjc-space, 0.75rem) var(--ucjc-space-lg, 1.25rem) 0;
+    padding: var(--ucjc-space, 0.75rem) var(--ucjc-space-lg, 1.25rem);
+    border-radius: var(--ucjc-radius, 6px);
+    background: var(--ucjc-brand-bright, #146b7a);
+    color: var(--ucjc-panel, #fbfcfb);
+  }
+  .pago-en-curso[hidden] { display: none; }
+  .pago-en-curso small { flex: 1 1 14rem; }
+  .pago-en-curso button {
+    font: inherit; font-weight: 700; cursor: pointer;
+    padding: 0.4rem var(--ucjc-space, 0.75rem);
+    border: 1px solid var(--ucjc-panel, #fbfcfb); border-radius: var(--ucjc-radius, 6px);
+    background: var(--ucjc-panel, #fbfcfb); color: var(--ucjc-brand, #0b3d4a);
+  }
+  .btn-anadir:disabled { cursor: not-allowed; opacity: 0.5; }
+
   .aviso {
     position: fixed;
     bottom: 1.5rem;

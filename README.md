@@ -77,6 +77,10 @@ El siguiente ejemplo carga la entrega anterior `v0.2.22`. Cuando se publique la 
 
 ---
 
+## Versión 0.2.24
+
+Añade la escucha del contrato **`ucjc:compra:checkout-iniciado@1`**: franja «Pago en curso» y botones «Añadir» en pausa. El resto de contratos que ya teníamos sigue igual. Las versiones ya publicadas no se han modificado.
+
 ## 7. Contratos de Eventos y Presentación
 
 El componente se comunica a través del bus oficial del shell (`window.ucjcCampus` versión `'1'`), manteniendo respaldo automático sobre `window` (`CustomEvent`) para su ejecución aislada.
@@ -116,6 +120,7 @@ El componente se comunica a través del bus oficial del shell (`window.ucjcCampu
 
 ### Eventos escuchados
 
+- **`ucjc:compra:checkout-iniciado@1`** (desde la 0.2.24): al recibirlo se muestra la franja «💳 Pago en curso: 2 artículos · 39,98 €» con el importe en la moneda que manda Compra, y todos los botones «Añadir» (tarjetas y ficha) quedan en pausa para no duplicar el pedido. El botón «Seguir comprando» los reactiva. Valida los 4 campos del contrato (`totalLineas` ≥ 1, `totalImporte`, `moneda` EUR/USD/GBP y `momento`); si no cumplen, se ignora con un aviso en consola. Cada recepción se registra como `[evento ucjc]`. [Contrato firmado](https://github.com/cesar-andress/tienda-ucjc-contratos/blob/main/eventos/ucjc-compra-checkout-iniciado%401.md)
 - **`ucjc:identidad:sesion-cambiada@1`**: actualiza la barra superior de estado de sesión y habilita los controles de administración si el correo corresponde a un administrador. El listener se registra al conectarse al DOM y se libera automáticamente en `disconnectedCallback()`.
 
 #### Preferencias de Identidad

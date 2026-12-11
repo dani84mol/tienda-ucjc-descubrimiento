@@ -18,6 +18,7 @@ const {
   EVENTO_MONEDA_CAMBIADA,
   EVENTO_SESION_CAMBIADA,
   EVENTO_SELECCION_CAMBIADA,
+  EVENTO_CHECKOUT_INICIADO,
 } = await import('../src/main.js');
 
 after(() => {
@@ -102,7 +103,7 @@ test('notificarMoneda emite ucjc:descubrimiento:moneda-cambiada@1 con el detail 
   assert.ok(!Number.isNaN(Date.parse(eventoRecibido.detail.momento)), 'momento debe ser ISO 8601 válido');
 });
 
-test('al montarse con ucjcCampus emite campaña y moneda iniciales, escucha sesión y preferencias y libera ambas suscripciones', (t) => {
+test('al montarse con ucjcCampus emite campaña y moneda iniciales, escucha sesión, preferencias y checkout y libera las tres suscripciones', (t) => {
   const bus = new window.EventTarget();
   const altas = [];
   const emitidos = [];
@@ -138,7 +139,7 @@ test('al montarse con ucjcCampus emite campaña y moneda iniciales, escucha sesi
   );
   assert.equal(componente.estado.esAdmin, true);
 
-  const contratos = [EVENTO_SESION_CAMBIADA, EVENTO_PREFERENCIAS];
+  const contratos = [EVENTO_SESION_CAMBIADA, EVENTO_PREFERENCIAS, EVENTO_CHECKOUT_INICIADO];
   const detalle = { idioma: 'en', densidad: 'compacta', momento: '2026-12-09T16:20:00+01:00' };
   const registro = t.mock.method(console, 'log', () => {});
   for (let i = 0; i < 3; i++) bus.dispatchEvent(new CustomEvent(EVENTO_PREFERENCIAS, { detail: detalle }));
@@ -359,4 +360,317 @@ test('cambiar solo la densidad conserva las tarjetas, el foco y el orden alfabé
   preferencias('es', 'compacta');
   assert.deepEqual(titulos(), ['Sudadera con capucha']);
   assert.equal(buscar('[name="q"]').value, 'Hoodie');
+});
+
+// ---------- v0.2.24: checkout-iniciado@1 y más cobertura ----------
+
+const CHECKOUT_EJEMPLO = { totalLineas: 2, totalImporte: 39.98, moneda: 'EUR', momento: '2026-12-09T16:30:00+01:00' };
+
+function montarPieza(t) {
+  delete window.ucjcCampus;
+  t.mock.method(console, 'warn', () => {});
+  t.mock.method(console, 'log', () => {});
+  const componente = document.createElement('ucjc-descubrimiento');
+  document.body.appendChild(componente);
+  t.after(() => componente.remove());
+  return componente;
+}
+const lanzarEvento = (nombre, detail) => window.dispatchEvent(new CustomEvent(nombre, { detail }));
+const botonesAnadirTarjetas = (c) => [...c.shadowRoot.querySelectorAll('.rejilla .btn-anadir')];
+
+test('checkout-iniciado@1 muestra «Pago en curso» con las unidades y el importe', (t) => {
+  const c = montarPieza(t);
+  const franja = c.shadowRoot.querySelector('.pago-en-curso');
+  assert.equal(franja.hidden, true);
+  lanzarEvento(EVENTO_CHECKOUT_INICIADO, CHECKOUT_EJEMPLO);
+  assert.equal(franja.hidden, false);
+  assert.match(franja.textContent, /Pago en curso/);
+  assert.match(franja.textContent, /2 artículos/);
+  assert.match(franja.textContent, /39,98/);
+});
+
+test('con un pago en curso, todos los botones «Añadir» quedan en pausa', (t) => {
+  const c = montarPieza(t);
+  assert.ok(botonesAnadirTarjetas(c).length > 0);
+  assert.ok(botonesAnadirTarjetas(c).every((b) => !b.disabled));
+  lanzarEvento(EVENTO_CHECKOUT_INICIADO, CHECKOUT_EJEMPLO);
+  assert.ok(botonesAnadirTarjetas(c).every((b) => b.disabled));
+});
+
+test('con un pago en curso no se emite anadir-al-carrito@1 (evita duplicados)', (t) => {
+  const c = montarPieza(t);
+  let emitidos = 0;
+  const contar = () => { emitidos += 1; };
+  window.addEventListener(EVENTO_ANADIR_AL_CARRITO, contar);
+  t.after(() => window.removeEventListener(EVENTO_ANADIR_AL_CARRITO, contar));
+  const producto = c.estado.listaProductos[0];
+  lanzarEvento(EVENTO_CHECKOUT_INICIADO, CHECKOUT_EJEMPLO);
+  c.anadirAlCarrito(producto);
+  assert.equal(emitidos, 0);
+});
+
+test('«Seguir comprando» quita el aviso y se vuelve a poder añadir', (t) => {
+  const c = montarPieza(t);
+  let emitidos = 0;
+  const contar = () => { emitidos += 1; };
+  window.addEventListener(EVENTO_ANADIR_AL_CARRITO, contar);
+  t.after(() => window.removeEventListener(EVENTO_ANADIR_AL_CARRITO, contar));
+  lanzarEvento(EVENTO_CHECKOUT_INICIADO, CHECKOUT_EJEMPLO);
+  c.shadowRoot.querySelector('[data-accion="seguir-comprando"]').click();
+  assert.equal(c.shadowRoot.querySelector('.pago-en-curso').hidden, true);
+  assert.ok(botonesAnadirTarjetas(c).every((b) => !b.disabled));
+  botonesAnadirTarjetas(c)[0].click();
+  assert.equal(emitidos, 1);
+});
+
+test('el importe del pago se escribe en la moneda que manda Compra', (t) => {
+  const c = montarPieza(t);
+  lanzarEvento(EVENTO_CHECKOUT_INICIADO, { ...CHECKOUT_EJEMPLO, totalLineas: 1, totalImporte: 22.01, moneda: 'USD' });
+  const texto = c.shadowRoot.querySelector('.pago-en-curso').textContent;
+  assert.match(texto, /1 artículo /);
+  assert.match(texto, /22,01/);
+  assert.match(texto, /US\$|\$/);
+});
+
+test('un checkout que no cumple el contrato se ignora y se avisa por consola', (t) => {
+  const c = montarPieza(t);
+  const malos = [
+    { ...CHECKOUT_EJEMPLO, totalLineas: 0 },
+    { ...CHECKOUT_EJEMPLO, moneda: 'JPY' },
+    { ...CHECKOUT_EJEMPLO, totalImporte: 'mucho' },
+    { totalLineas: 2, totalImporte: 39.98, moneda: 'EUR' },
+  ];
+  malos.forEach((d) => lanzarEvento(EVENTO_CHECKOUT_INICIADO, d));
+  assert.equal(c.shadowRoot.querySelector('.pago-en-curso').hidden, true);
+  assert.equal(console.warn.mock.calls.filter((l) => l.arguments[1] === EVENTO_CHECKOUT_INICIADO).length, 4);
+});
+
+test('el checkout recibido aparece en consola como [evento ucjc]', (t) => {
+  montarPieza(t);
+  lanzarEvento(EVENTO_CHECKOUT_INICIADO, CHECKOUT_EJEMPLO);
+  const linea = console.log.mock.calls.find((l) => l.arguments[1] === EVENTO_CHECKOUT_INICIADO);
+  assert.ok(linea);
+  assert.deepEqual(linea.arguments, ['[evento ucjc]', EVENTO_CHECKOUT_INICIADO, CHECKOUT_EJEMPLO]);
+});
+
+test('con la ficha abierta, su «Añadir al carrito» también se pausa', (t) => {
+  const c = montarPieza(t);
+  c.shadowRoot.querySelector('.rejilla [data-accion="ver"]').click();
+  const boton = () => c.shadowRoot.querySelector('[data-accion="anadir-modal"]');
+  assert.equal(boton().disabled, false);
+  lanzarEvento(EVENTO_CHECKOUT_INICIADO, CHECKOUT_EJEMPLO);
+  assert.equal(boton().disabled, true);
+});
+
+test('el aviso de pago se traduce al inglés con las preferencias', (t) => {
+  const c = montarPieza(t);
+  lanzarEvento(EVENTO_CHECKOUT_INICIADO, CHECKOUT_EJEMPLO);
+  lanzarEvento(EVENTO_PREFERENCIAS, { idioma: 'en', densidad: 'comoda', momento: '2026-12-09T16:20:00+01:00' });
+  const franja = c.shadowRoot.querySelector('.pago-en-curso');
+  assert.match(franja.textContent, /Payment in progress/);
+  assert.match(franja.textContent, /2 items/);
+  assert.equal(franja.querySelector('button').textContent, 'Keep shopping');
+});
+
+test('al quitar la pieza deja de escuchar checkout-iniciado@1', (t) => {
+  const c = montarPieza(t);
+  c.remove();
+  lanzarEvento(EVENTO_CHECKOUT_INICIADO, CHECKOUT_EJEMPLO);
+  assert.equal(c.estado.pagoEnCurso, null);
+});
+
+test('abrir la ficha emite seleccion-cambiada@1 y cerrarla la emite con null', (t) => {
+  const c = montarPieza(t);
+  const recibidos = [];
+  const guardar = (e) => recibidos.push(e.detail);
+  window.addEventListener(EVENTO_SELECCION_CAMBIADA, guardar);
+  t.after(() => window.removeEventListener(EVENTO_SELECCION_CAMBIADA, guardar));
+  const producto = c.estado.listaProductos[0];
+  c.shadowRoot.querySelector(`.rejilla [data-accion="ver"][data-id="${producto.id}"]`).click();
+  c.shadowRoot.querySelector('.modal-contenido [data-accion="cerrar"]').click();
+  assert.equal(recibidos.length, 2);
+  assert.deepEqual(
+    { productoId: recibidos[0].productoId, nombre: recibidos[0].nombre, precio: recibidos[0].precio },
+    { productoId: producto.id, nombre: producto.nombre, precio: producto.precioEUR },
+  );
+  assert.deepEqual(
+    { productoId: recibidos[1].productoId, nombre: recibidos[1].nombre, precio: recibidos[1].precio },
+    { productoId: null, nombre: null, precio: null },
+  );
+});
+
+test('pulsar USD emite moneda-cambiada@1 con USD', (t) => {
+  const c = montarPieza(t);
+  const recibidos = [];
+  const guardar = (e) => recibidos.push(e.detail.moneda);
+  window.addEventListener(EVENTO_MONEDA_CAMBIADA, guardar);
+  t.after(() => window.removeEventListener(EVENTO_MONEDA_CAMBIADA, guardar));
+  c.shadowRoot.querySelector('.selector-moneda [data-moneda="USD"]').click();
+  assert.equal(recibidos.at(-1), 'USD');
+  assert.equal(c.estado.moneda, 'USD');
+});
+
+test('el botón de Black Friday activa la campaña y lo anuncia con campana-cambiada@1', (t) => {
+  const c = montarPieza(t);
+  const recibidos = [];
+  const guardar = (e) => recibidos.push(e.detail);
+  window.addEventListener(EVENTO_CAMPANA_CAMBIADA, guardar);
+  t.after(() => window.removeEventListener(EVENTO_CAMPANA_CAMBIADA, guardar));
+  c.shadowRoot.querySelector('.boton-black-friday').click();
+  assert.equal(c.estado.modoBlackFriday, true);
+  assert.equal(recibidos.at(-1).activa, true);
+  assert.equal(recibidos.at(-1).codigo, 'black-friday-2026');
+});
+
+// ---------- Resto de la pieza: catálogo, filtros, precios, sesión y administración ----------
+
+const contador = (c) => c.shadowRoot.querySelector('.contador').textContent;
+const nombresTarjetas = (c) => [...c.shadowRoot.querySelectorAll('.tarjeta h4')].map((h) => h.textContent);
+function buscar(c, texto) {
+  const form = c.shadowRoot.querySelector('.barra-busqueda');
+  form.elements.q.value = texto;
+  form.dispatchEvent(new window.Event('submit', { cancelable: true }));
+}
+
+test('exporta los metadatos que pide el shell', async () => {
+  const modulo = await import('../src/main.js');
+  assert.deepEqual(modulo.default, { nombre: 'descubrimiento', version: '0.2.24' });
+});
+
+test('el catálogo arranca con los 8 productos', (t) => {
+  const c = montarPieza(t);
+  assert.equal(contador(c), '8 productos');
+  assert.equal(c.shadowRoot.querySelectorAll('.tarjeta').length, 8);
+});
+
+test('la búsqueda filtra por nombre en español y en inglés', (t) => {
+  const c = montarPieza(t);
+  buscar(c, 'camiseta');
+  assert.equal(contador(c), '1 producto');
+  assert.deepEqual(nombresTarjetas(c), ['Camiseta Técnica UCJC']);
+  buscar(c, 'hoodie');
+  assert.deepEqual(nombresTarjetas(c), ['Sudadera con capucha']);
+});
+
+test('una búsqueda sin resultados muestra el mensaje de catálogo vacío', (t) => {
+  const c = montarPieza(t);
+  buscar(c, 'zzzz');
+  assert.equal(c.shadowRoot.querySelector('.vacio').textContent, 'No hay productos con estos filtros.');
+});
+
+test('la navegación por categorías filtra el catálogo', (t) => {
+  const c = montarPieza(t);
+  c.shadowRoot.querySelector('.navegacion [data-categoria="regalos"]').click();
+  assert.deepEqual(nombresTarjetas(c).sort(), ['Llavero metálico', 'Taza de graduación']);
+  assert.equal(c.shadowRoot.querySelector('input[name="categoria"][value="regalos"]').checked, true);
+});
+
+test('el filtro de talla deja solo los productos con esa talla', (t) => {
+  const c = montarPieza(t);
+  const xs = c.shadowRoot.querySelector('.tallas [data-talla="XS"]');
+  xs.click();
+  assert.equal(xs.getAttribute('aria-pressed'), 'true');
+  assert.deepEqual(nombresTarjetas(c), ['Sudadera con capucha']);
+});
+
+test('el precio máximo oculta lo que cuesta más', (t) => {
+  const c = montarPieza(t);
+  const rango = c.shadowRoot.querySelector('input[name="precio"]');
+  rango.value = '10';
+  rango.dispatchEvent(new window.Event('input'));
+  assert.deepEqual(nombresTarjetas(c).sort(), ['Cuaderno A4', 'Llavero metálico', 'Taza de graduación']);
+});
+
+test('ordenar por precio de menor a mayor', (t) => {
+  const c = montarPieza(t);
+  const orden = c.shadowRoot.querySelector('select[name="orden"]');
+  orden.value = 'precio-asc';
+  orden.dispatchEvent(new window.Event('change'));
+  const nombres = nombresTarjetas(c);
+  assert.equal(nombres[0], 'Cuaderno A4');
+  assert.equal(nombres.at(-1), 'Equipación oficial fútbol');
+});
+
+test('«Limpiar filtros» vuelve a mostrar todo el catálogo', (t) => {
+  const c = montarPieza(t);
+  c.shadowRoot.querySelector('.navegacion [data-categoria="regalos"]').click();
+  buscar(c, 'taza');
+  assert.equal(contador(c), '1 producto');
+  c.shadowRoot.querySelector('.limpiar').click();
+  assert.equal(contador(c), '8 productos');
+  assert.equal(c.shadowRoot.querySelector('input[name="q"]').value, '');
+});
+
+test('con Black Friday las tarjetas muestran el precio anterior y el descuento', (t) => {
+  const c = montarPieza(t);
+  c.shadowRoot.querySelector('.boton-black-friday').click();
+  const primera = c.shadowRoot.querySelector('.tarjeta');
+  assert.ok(primera.querySelector('.precio-anterior'));
+  assert.equal(primera.querySelector('.descuento-bf').textContent, '-20%');
+  assert.match(primera.querySelector('.precio-rebajado').textContent, /15,99/);
+});
+
+test('con Black Friday, anadir-al-carrito@1 lleva el precio rebajado en euros', (t) => {
+  const c = montarPieza(t);
+  let detalle = null;
+  const guardar = (e) => { detalle = e.detail; };
+  window.addEventListener(EVENTO_ANADIR_AL_CARRITO, guardar);
+  t.after(() => window.removeEventListener(EVENTO_ANADIR_AL_CARRITO, guardar));
+  c.shadowRoot.querySelector('.boton-black-friday').click();
+  c.shadowRoot.querySelector('.rejilla [data-accion="anadir"][data-id="prod-101"]').click();
+  assert.deepEqual(detalle, { productoId: 'prod-101', nombre: 'Camiseta Técnica UCJC', precio: 15.99, cantidad: 1 });
+});
+
+test('en dólares las tarjetas se ven en $, pero anadir-al-carrito@1 sigue en euros', (t) => {
+  const c = montarPieza(t);
+  let detalle = null;
+  const guardar = (e) => { detalle = e.detail; };
+  window.addEventListener(EVENTO_ANADIR_AL_CARRITO, guardar);
+  t.after(() => window.removeEventListener(EVENTO_ANADIR_AL_CARRITO, guardar));
+  c.shadowRoot.querySelector('.selector-moneda [data-moneda="USD"]').click();
+  assert.match(c.shadowRoot.querySelector('.tarjeta .precio').textContent, /\$/);
+  c.shadowRoot.querySelector('.rejilla [data-accion="anadir"][data-id="prod-101"]').click();
+  assert.equal(detalle.precio, 19.99);
+});
+
+test('«Añadir al carrito» desde la ficha emite anadir-al-carrito@1 y muestra el aviso', (t) => {
+  const c = montarPieza(t);
+  let detalle = null;
+  const guardar = (e) => { detalle = e.detail; };
+  window.addEventListener(EVENTO_ANADIR_AL_CARRITO, guardar);
+  t.after(() => window.removeEventListener(EVENTO_ANADIR_AL_CARRITO, guardar));
+  c.shadowRoot.querySelector('.rejilla [data-accion="ver"][data-id="prod-107"]').click();
+  c.shadowRoot.querySelector('[data-accion="anadir-modal"]').click();
+  assert.equal(detalle.productoId, 'prod-107');
+  assert.match(c.shadowRoot.querySelector('.aviso').textContent, /Producto añadido: Taza de graduación/);
+});
+
+test('la sesión se refleja en la cabecera y al cerrarla vuelve «Invitado»', (t) => {
+  const c = montarPieza(t);
+  const hueco = () => c.shadowRoot.querySelector('.lateral-izq .hueco').textContent;
+  assert.equal(hueco(), 'Invitado');
+  lanzarEvento(EVENTO_SESION_CAMBIADA, { autenticado: true, usuario: { id: 'u-1', email: 'ana@alumno.ucjc.edu', nombre: 'Ana' } });
+  assert.equal(hueco(), '👤 Ana');
+  assert.equal(c.shadowRoot.querySelector('.btn-editar'), null);
+  lanzarEvento(EVENTO_SESION_CAMBIADA, { autenticado: false, usuario: null });
+  assert.equal(hueco(), 'Invitado');
+});
+
+test('un administrador ve «Editar» y «Eliminar» en cada tarjeta', (t) => {
+  const c = montarPieza(t);
+  lanzarEvento(EVENTO_SESION_CAMBIADA, { autenticado: true, usuario: { id: 'u-a', email: 'admin@ucjc.edu', nombre: 'Admin' } });
+  assert.equal(c.shadowRoot.querySelectorAll('.btn-editar').length, 8);
+  assert.equal(c.shadowRoot.querySelectorAll('.btn-eliminar').length, 8);
+});
+
+test('eliminar un producto pide confirmación y solo lo quita si se acepta', (t) => {
+  const c = montarPieza(t);
+  lanzarEvento(EVENTO_SESION_CAMBIADA, { autenticado: true, usuario: { id: 'u-a', email: 'admin@ucjc.edu', nombre: 'Admin' } });
+  const confirmar = t.mock.method(window, 'confirm', () => false);
+  c.shadowRoot.querySelector('.btn-eliminar[data-id="prod-108"]').click();
+  assert.equal(contador(c), '8 productos');
+  confirmar.mock.mockImplementation(() => true);
+  c.shadowRoot.querySelector('.btn-eliminar[data-id="prod-108"]').click();
+  assert.equal(contador(c), '7 productos');
+  assert.match(c.shadowRoot.querySelector('.aviso').textContent, /Producto eliminado: Llavero metálico/);
 });

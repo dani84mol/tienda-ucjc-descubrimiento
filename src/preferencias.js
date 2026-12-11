@@ -57,6 +57,11 @@ const INGLES = new Map(Object.entries({
   'Ver': 'View',
   'Añadir': 'Add',
   'No hay productos con estos filtros.': 'No products match these filters.',
+  'Pago en curso': 'Payment in progress',
+  'artículo': 'item',
+  'artículos': 'items',
+  '«Añadir» está en pausa para no duplicar el pedido.': '“Add” is paused so the order is not duplicated.',
+  'Seguir comprando': 'Keep shopping',
 }));
 
 export function traducir(idioma, texto) {
