@@ -246,7 +246,7 @@ var d = "ucjc:descubrimiento:anadir-al-carrito@1", f = "ucjc:descubrimiento:camp
 	EUR: 60,
 	USD: 70,
 	GBP: 50
-}, x = .8345, S = class extends HTMLElement {
+}, x = 1.1014, S = .8345, C = class extends HTMLElement {
 	#e = [];
 	#t = null;
 	constructor() {
@@ -367,7 +367,7 @@ var d = "ucjc:descubrimiento:anadir-al-carrito@1", f = "ucjc:descubrimiento:camp
 		e.textContent = t.ultimoPedidoId ? `📦 ${n} · ${this.t("Último pedido")}: ${t.ultimoPedidoId}` : `📦 ${n}`;
 	}
 	precioBaseProducto(e) {
-		return this.estado.moneda === "USD" ? e.precioUSD : this.estado.moneda === "GBP" ? e.precioGBP ?? Math.floor(Math.round(e.precioEUR * 100) * x + 1e-9) / 100 : e.precioEUR;
+		return this.estado.moneda === "USD" ? e.precioUSD : this.estado.moneda === "GBP" ? e.precioGBP ?? Math.floor(Math.round(e.precioEUR * 100) * S + 1e-9) / 100 : e.precioEUR;
 	}
 	precioProducto(e) {
 		let t = this.precioBaseProducto(e);
@@ -542,7 +542,7 @@ var d = "ucjc:descubrimiento:anadir-al-carrito@1", f = "ucjc:descubrimiento:camp
           ${this.estado.esAdmin && (r || n.editando) ? `
                 <form id="form-producto" class="form-producto">
                   <label><span data-texto="Nombre"></span> <input type="text" name="nombre" required /></label>
-                  <label><span><span data-texto="Precio"></span> (€):</span> <input type="number" step="0.01" name="precioEUR" value="${r ? "" : n.precioEUR}" required /></label>
+                  <label><span><span data-texto="Precio"></span> (€):</span> <input type="number" min="0" step="0.01" name="precioEUR" value="${r ? "" : n.precioEUR}" required /></label>
                   <label><span><span data-texto="Precio"></span> ($):</span> <input type="number" min="0" step="0.01" name="precioUSD" value="${r ? "" : n.precioUSD}" required /></label>
                   <label><span><span data-texto="Precio"></span> (£):</span> <input type="number" min="0" step="0.01" name="precioGBP" value="${r ? "" : n.precioGBP ?? ""}" required /></label>
                   <label><span data-texto="Categoría"></span>
@@ -632,31 +632,53 @@ var d = "ucjc:descubrimiento:anadir-al-carrito@1", f = "ucjc:descubrimiento:camp
 			}
 			let t = this.estado.productoSeleccionado && this.estado.productoSeleccionado.id !== "nuevo";
 			this.estado.productoSeleccionado = null, this.actualizarModal(), t && this.emitirSeleccion(null);
-		}), e.querySelector("#modal-container").addEventListener("submit", (e) => {
-			if (e.preventDefault(), e.target.id === "form-producto") {
-				let t = new FormData(e.target), n = t.get("nombre"), r = parseFloat(t.get("precioEUR")), i = parseFloat(t.get("precioUSD")), a = parseFloat(t.get("precioGBP"));
-				if (![
-					r,
+		}), e.querySelector("#modal-container").addEventListener("input", (e) => {
+			if (e.target.form?.id !== "form-producto") return;
+			let t = e.target.name;
+			if (![
+				"precioEUR",
+				"precioUSD",
+				"precioGBP"
+			].includes(t)) return;
+			let n = parseFloat(String(e.target.value).replace(",", ".")), r = e.target.form;
+			if (!Number.isFinite(n) || n < 0) {
+				t !== "precioEUR" && (r.elements.precioEUR.value = ""), t !== "precioUSD" && (r.elements.precioUSD.value = ""), t !== "precioGBP" && (r.elements.precioGBP.value = "");
+				return;
+			}
+			let i = t === "precioEUR" ? n : t === "precioUSD" ? n / x : n / S, a = (e) => (Math.round(e * 100) / 100).toFixed(2);
+			t !== "precioEUR" && (r.elements.precioEUR.value = a(i)), t !== "precioUSD" && (r.elements.precioUSD.value = a(i * x)), t !== "precioGBP" && (r.elements.precioGBP.value = a(i * S));
+		}), e.querySelector("#modal-container").addEventListener("submit", (t) => {
+			if (t.preventDefault(), t.target.id === "form-producto") {
+				let n = new FormData(t.target), r = String(n.get("nombre") ?? "").trim(), i = parseFloat(String(n.get("precioEUR") ?? "").replace(",", ".")), a = parseFloat(String(n.get("precioUSD") ?? "").replace(",", ".")), o = parseFloat(String(n.get("precioGBP") ?? "").replace(",", ".")), s = (e) => Math.round(e * 100) / 100;
+				if (Number.isFinite(i) && i >= 0 ? (Number.isFinite(a) || (a = s(i * x)), Number.isFinite(o) || (o = s(i * S))) : Number.isFinite(a) && a >= 0 ? (i = s(a / x), Number.isFinite(o) || (o = s(i * S))) : Number.isFinite(o) && o >= 0 && (i = s(o / S), Number.isFinite(a) || (a = s(i * x))), !r || ![
 					i,
-					a
+					a,
+					o
 				].every((e) => Number.isFinite(e) && e >= 0)) return;
-				let o = t.get("categoria");
+				let c = n.get("categoria"), l = null;
 				if (this.estado.productoSeleccionado.id === "nuevo") {
-					let e = {
+					l = {
 						id: `prod-${Date.now()}`,
-						nombre: n,
-						precioEUR: r,
-						precioUSD: i,
-						precioGBP: a,
-						categoria: o,
+						nombre: r,
+						precioEUR: i,
+						precioUSD: a,
+						precioGBP: o,
+						descuentoBF: 0,
+						categoria: c,
 						tallas: ["M", "L"]
-					};
-					this.estado.listaProductos.push(e);
+					}, this.estado.listaProductos.push(l);
+					let t = this.precioProducto(l);
+					if (t > this.estado.precioMax) {
+						this.estado.precioMax = Math.ceil(t / 5) * 5;
+						let n = e.querySelector("input[name=\"precio\"]");
+						Number(n.max) < this.estado.precioMax && (n.max = this.estado.precioMax), n.value = this.estado.precioMax, e.querySelector(".valor-precio").textContent = this.formatearPrecio(this.estado.precioMax);
+					}
+					this.estado.categoria !== "todo" && this.estado.categoria !== c && this.cambiarCategoria("todo");
 				} else {
 					let e = this.estado.productoSeleccionado.id, t = this.estado.listaProductos.find((t) => t.id === e);
-					t && (t.nombre !== n && delete t.nombreEN, t.nombre = n, t.precioEUR = r, t.precioUSD = i, t.precioGBP = a, t.categoria = o);
+					t && (t.nombre !== r && delete t.nombreEN, t.nombre = r, t.precioEUR = i, t.precioUSD = a, t.precioGBP = o, t.categoria = c, l = t);
 				}
-				this.estado.productoSeleccionado = null, this.actualizarModal(), this.pintarProductos();
+				this.estado.productoSeleccionado = null, this.actualizarModal(), this.pintarProductos(), l && this.mostrarAviso(l, "anadido");
 			}
 		});
 	}
@@ -738,9 +760,9 @@ var d = "ucjc:descubrimiento:anadir-al-carrito@1", f = "ucjc:descubrimiento:camp
 		}, 2500);
 	}
 };
-customElements.get("ucjc-descubrimiento") || customElements.define("ucjc-descubrimiento", S);
-var C = {
+customElements.get("ucjc-descubrimiento") || customElements.define("ucjc-descubrimiento", C);
+var w = {
 	nombre: "descubrimiento",
 	version: r.version
 };
-export { d as EVENTO_ANADIR_AL_CARRITO, f as EVENTO_CAMPANA_CAMBIADA, v as EVENTO_CARRITO_CAMBIADO, _ as EVENTO_CHECKOUT_INICIADO, g as EVENTO_LISTA_PEDIDOS_CAMBIADA, p as EVENTO_MONEDA_CAMBIADA, m as EVENTO_SELECCION_CAMBIADA, h as EVENTO_SESION_CAMBIADA, C as default };
+export { d as EVENTO_ANADIR_AL_CARRITO, f as EVENTO_CAMPANA_CAMBIADA, v as EVENTO_CARRITO_CAMBIADO, _ as EVENTO_CHECKOUT_INICIADO, g as EVENTO_LISTA_PEDIDOS_CAMBIADA, p as EVENTO_MONEDA_CAMBIADA, m as EVENTO_SELECCION_CAMBIADA, h as EVENTO_SESION_CAMBIADA, w as default };
