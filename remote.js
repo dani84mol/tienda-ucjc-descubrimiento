@@ -314,7 +314,10 @@ var d = "ucjc:descubrimiento:anadir-al-carrito@1", f = "ucjc:descubrimiento:camp
 		let t = e.detail || {};
 		typeof t.pedidoId == "string" && t.pedidoId.length > 0 && typeof t.usuarioId == "string" && t.usuarioId.length > 0 && typeof t.creadoEn == "string" && !Number.isNaN(Date.parse(t.creadoEn)) && b.includes(t.moneda) && typeof t.total == "number" && Number.isFinite(t.total) && Array.isArray(t.lineas) ? (console.log("[evento ucjc]", y, t), this.estado.pagoEnCurso && (this.estado.pagoEnCurso = null, this.pintarPago(), this.pintarProductos(), this.actualizarModal())) : console.warn("[evento ucjc]", y, "Datos que no cumplen el contrato; se ignora", t);
 	};
-	#o = (e) => {
+	#o = () => {
+		this.estado.pagoEnCurso && (this.estado.pagoEnCurso = null, this.pintarPago(), this.pintarProductos(), this.actualizarModal());
+	};
+	#s = (e) => {
 		let t = e.detail || {};
 		(typeof t.usuarioId == "string" || t.usuarioId === null) && typeof t.totalPedidos == "number" && Number.isFinite(t.totalPedidos) && t.totalPedidos >= 0 && (typeof t.ultimoPedidoId == "string" || t.ultimoPedidoId === null) && typeof t.momento == "string" && !Number.isNaN(Date.parse(t.momento)) ? (console.log("[evento ucjc]", g, t), this.estado.listaPedidos = {
 			usuarioId: t.usuarioId,
@@ -323,7 +326,7 @@ var d = "ucjc:descubrimiento:anadir-al-carrito@1", f = "ucjc:descubrimiento:camp
 			momento: t.momento
 		}, this.pintarListaPedidos()) : console.warn("[evento ucjc]", g, "Datos que no cumplen el contrato; se ignora", t);
 	};
-	#s = (e) => {
+	#c = (e) => {
 		let t = e.detail || {};
 		if (!(Array.isArray(t.lineas) && t.lineas.every((e) => e && typeof e.productoId == "string" && e.productoId.length > 0 && typeof e.nombre == "string" && typeof e.precio == "number" && Number.isFinite(e.precio) && Number.isInteger(e.cantidad) && e.cantidad >= 1) && Number.isInteger(t.totalLineas) && t.totalLineas >= 0 && typeof t.momento == "string" && !Number.isNaN(Date.parse(t.momento)))) {
 			console.warn("[evento ucjc]", v, "Datos que no cumplen el contrato; se ignora", t);
@@ -413,13 +416,14 @@ var d = "ucjc:descubrimiento:anadir-al-carrito@1", f = "ucjc:descubrimiento:camp
 		});
 	}
 	connectedCallback() {
-		window.ucjcCampus?.version !== "1" && console.warn("[descubrimiento] sin campus v1; usando valores de reserva"), this.shadowRoot.firstChild || (this.pintarEstructura(), this.conectarEventos(), this.setAttribute("data-densidad", this.estado.densidad), this.actualizarIdioma()), this.#e = [
+		window.ucjcCampus?.version !== "1" && console.warn("[descubrimiento] sin campus v1; usando valores de reserva"), this.shadowRoot.firstChild || (this.pintarEstructura(), this.conectarEventos(), this.setAttribute("data-densidad", this.estado.densidad), this.actualizarIdioma()), window.addEventListener("ucjc:interno:volver-al-carrito", this.#o), this.#e = [
 			this.escucharEvento(h, this.#r),
 			this.escucharEvento(a, this.#n),
 			this.escucharEvento(_, this.#i),
-			this.escucharEvento(g, this.#o),
-			this.escucharEvento(v, this.#s),
-			this.escucharEvento(y, this.#a)
+			this.escucharEvento(g, this.#s),
+			this.escucharEvento(v, this.#c),
+			this.escucharEvento(y, this.#a),
+			() => window.removeEventListener("ucjc:interno:volver-al-carrito", this.#o)
 		], this.notificarCampana(), this.notificarMoneda();
 	}
 	disconnectedCallback() {
