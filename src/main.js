@@ -17,6 +17,7 @@ export const EVENTO_LISTA_PEDIDOS_CAMBIADA = 'ucjc:datos:lista-pedidos-cambiada@
 // Firmado el 09/12 (contratos v0.2.16): Compra lo manda al pulsar «Ir a pagar»; Descubrimiento lo escucha.
 export const EVENTO_CHECKOUT_INICIADO = 'ucjc:compra:checkout-iniciado@1';
 export const EVENTO_CARRITO_CAMBIADO = 'ucjc:compra:carrito-cambiado@1';
+export const EVENTO_PEDIDO_CONFIRMADO = 'ucjc:compra:pedido-confirmado@2';
 const MONEDAS_CHECKOUT = ['EUR', 'USD', 'GBP'];
 
 const PRECIO_MAXIMO = { EUR: 60, USD: 70, GBP: 50 };
@@ -122,6 +123,35 @@ class UcjcDescubrimiento extends HTMLElement {
     this.actualizarModal();
   };
 
+  // ---------- Escucha: pedido-confirmado@2 ----------
+  // Reacción visible: cierra «Pago en curso» y reactiva los botones «Añadir» tras confirmar la compra.
+  #onPedidoConfirmado = (e) => {
+    const d = e.detail || {};
+    const valido =
+      typeof d.pedidoId === 'string' &&
+      d.pedidoId.length > 0 &&
+      typeof d.usuarioId === 'string' &&
+      d.usuarioId.length > 0 &&
+      typeof d.creadoEn === 'string' &&
+      !Number.isNaN(Date.parse(d.creadoEn)) &&
+      MONEDAS_CHECKOUT.includes(d.moneda) &&
+      typeof d.total === 'number' &&
+      Number.isFinite(d.total) &&
+      Array.isArray(d.lineas);
+
+    if (!valido) {
+      console.warn('[evento ucjc]', EVENTO_PEDIDO_CONFIRMADO, 'Datos que no cumplen el contrato; se ignora', d);
+      return;
+    }
+
+    console.log('[evento ucjc]', EVENTO_PEDIDO_CONFIRMADO, d);
+    if (!this.estado.pagoEnCurso) return;
+    this.estado.pagoEnCurso = null;
+    this.pintarPago();
+    this.pintarProductos();
+    this.actualizarModal();
+  };
+
   // ---------- Escucha: lista-pedidos-cambiada@1 ----------
   // Reacción visible: muestra el estado sincronizado de los pedidos del usuario.
   #onListaPedidos = (e) => {
@@ -200,6 +230,11 @@ class UcjcDescubrimiento extends HTMLElement {
       mapa.set(linea.productoId, (mapa.get(linea.productoId) ?? 0) + linea.cantidad);
     }
     this.estado.carritoLineas = mapa;
+
+    if (d.totalLineas === 0 && this.estado.pagoEnCurso) {
+      this.estado.pagoEnCurso = null;
+      this.pintarPago();
+    }
 
     this.pintarProductos();
     this.actualizarModal();
@@ -330,6 +365,7 @@ class UcjcDescubrimiento extends HTMLElement {
       this.escucharEvento(EVENTO_CHECKOUT_INICIADO, this.#onCheckout),
       this.escucharEvento(EVENTO_LISTA_PEDIDOS_CAMBIADA, this.#onListaPedidos),
       this.escucharEvento(EVENTO_CARRITO_CAMBIADO, this.#onCarrito),
+      this.escucharEvento(EVENTO_PEDIDO_CONFIRMADO, this.#onPedidoConfirmado),
     ];
     this.notificarCampana();
     this.notificarMoneda();

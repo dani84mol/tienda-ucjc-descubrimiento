@@ -22,6 +22,7 @@ const {
   EVENTO_CHECKOUT_INICIADO,
   EVENTO_LISTA_PEDIDOS_CAMBIADA,
   EVENTO_CARRITO_CAMBIADO,
+  EVENTO_PEDIDO_CONFIRMADO,
 } = await import('../src/main.js');
 
 after(() => {
@@ -107,7 +108,7 @@ test('notificarMoneda emite ucjc:descubrimiento:moneda-cambiada@1 con el detail 
   assert.ok(!Number.isNaN(Date.parse(eventoRecibido.detail.momento)), 'momento debe ser ISO 8601 válido');
 });
 
-test('al montarse con ucjcCampus emite campaña y moneda iniciales, escucha los 5 contratos y libera todas las suscripciones', (t) => {
+test('al montarse con ucjcCampus emite campaña y moneda iniciales, escucha los 6 contratos y libera todas las suscripciones', (t) => {
   const bus = new window.EventTarget();
   const altas = [];
   const emitidos = [];
@@ -149,6 +150,7 @@ test('al montarse con ucjcCampus emite campaña y moneda iniciales, escucha los 
     EVENTO_CHECKOUT_INICIADO,
     EVENTO_LISTA_PEDIDOS_CAMBIADA,
     EVENTO_CARRITO_CAMBIADO,
+    EVENTO_PEDIDO_CONFIRMADO,
   ];
   const detalle = { idioma: 'en', densidad: 'compacta', momento: '2026-12-09T16:20:00+01:00' };
   const registro = t.mock.method(console, 'log', () => {});
@@ -492,6 +494,26 @@ test('«Seguir comprando» quita el aviso, avisa a Compra y se vuelve a poder a�
   assert.ok(botonesAnadirTarjetas(c).every((b) => !b.disabled));
   botonesAnadirTarjetas(c)[0].click();
   assert.equal(emitidos, 1);
+});
+
+test('al confirmar el pedido (pedido-confirmado@2) se quita «Pago en curso» y se vuelve a poder añadir', (t) => {
+  const c = montarPieza(t);
+  lanzarEvento(EVENTO_CHECKOUT_INICIADO, CHECKOUT_EJEMPLO);
+  assert.equal(c.shadowRoot.querySelector('.pago-en-curso').hidden, false);
+  assert.ok(botonesAnadirTarjetas(c).every((b) => b.disabled));
+
+  lanzarEvento(EVENTO_PEDIDO_CONFIRMADO, {
+    pedidoId: 'PED-2026-500',
+    usuarioId: 'u-demo',
+    creadoEn: '2026-12-12T10:00:00.000Z',
+    moneda: 'EUR',
+    total: 39.98,
+    lineas: [{ productoId: 'prod-101', nombre: 'Camiseta Técnica UCJC', precio: 19.99, cantidad: 2 }],
+  });
+
+  assert.equal(c.estado.pagoEnCurso, null);
+  assert.equal(c.shadowRoot.querySelector('.pago-en-curso').hidden, true);
+  assert.ok(botonesAnadirTarjetas(c).every((b) => !b.disabled));
 });
 
 test('el importe del pago se escribe en la moneda que manda Compra', (t) => {
