@@ -16,6 +16,7 @@ export const EVENTO_SESION_CAMBIADA = 'ucjc:identidad:sesion-cambiada@1';
 export const EVENTO_LISTA_PEDIDOS_CAMBIADA = 'ucjc:datos:lista-pedidos-cambiada@1';
 // Firmado el 09/12 (contratos v0.2.16): Compra lo manda al pulsar «Ir a pagar»; Descubrimiento lo escucha.
 export const EVENTO_CHECKOUT_INICIADO = 'ucjc:compra:checkout-iniciado@1';
+export const EVENTO_CARRITO_CAMBIADO = 'ucjc:compra:carrito-cambiado@1';
 const MONEDAS_CHECKOUT = ['EUR', 'USD', 'GBP'];
 
 const PRECIO_MAXIMO = { EUR: 60, USD: 70, GBP: 50 };
@@ -47,11 +48,13 @@ class UcjcDescubrimiento extends HTMLElement {
       esAdmin: false,
       pagoEnCurso: null, // { totalLineas, totalImporte, moneda } mientras Compra tiene un pago abierto
       listaPedidos: null, // Último estado recibido desde Datos
+      carritoLineas: new Map(), // Map<productoId, cantidad> según ucjc:compra:carrito-cambiado@1
       listaProductos: PRODUCTOS.map((p) => ({ ...p, tallas: [...p.tallas] })),
     };
   }
 
   emitirEvento(nombre, detail) {
+    console.log('[evento ucjc]', nombre, detail);
     if (window.ucjcCampus?.version === '1' && typeof window.ucjcCampus.emitir === 'function') {
       window.ucjcCampus.emitir(nombre, detail);
     } else {
@@ -154,7 +157,52 @@ class UcjcDescubrimiento extends HTMLElement {
     this.pintarListaPedidos();
   };
 
+  // ---------- Escucha: carrito-cambiado@1 ----------
+  // Reacción visible: marca en catálogo y ficha qué productos están en el carrito y cuántas unidades.
+  #onCarrito = (e) => {
+    const d = e.detail || {};
+    const lineasValidas =
+      Array.isArray(d.lineas) &&
+      d.lineas.every(
+        (l) =>
+          l &&
+          typeof l.productoId === 'string' &&
+          l.productoId.length > 0 &&
+          typeof l.nombre === 'string' &&
+          typeof l.precio === 'number' &&
+          Number.isFinite(l.precio) &&
+          Number.isInteger(l.cantidad) &&
+          l.cantidad >= 1
+      );
 
+    const valido =
+      lineasValidas &&
+      Number.isInteger(d.totalLineas) &&
+      d.totalLineas >= 0 &&
+      typeof d.momento === 'string' &&
+      !Number.isNaN(Date.parse(d.momento));
+
+    if (!valido) {
+      console.warn(
+        '[evento ucjc]',
+        EVENTO_CARRITO_CAMBIADO,
+        'Datos que no cumplen el contrato; se ignora',
+        d
+      );
+      return;
+    }
+
+    console.log('[evento ucjc]', EVENTO_CARRITO_CAMBIADO, d);
+
+    const mapa = new Map();
+    for (const linea of d.lineas) {
+      mapa.set(linea.productoId, (mapa.get(linea.productoId) ?? 0) + linea.cantidad);
+    }
+    this.estado.carritoLineas = mapa;
+
+    this.pintarProductos();
+    this.actualizarModal();
+  };
 
   seguirComprando() {
     this.estado.pagoEnCurso = null;
@@ -210,7 +258,6 @@ class UcjcDescubrimiento extends HTMLElement {
       ? `📦 ${resumen} · ${this.t('Último pedido')}: ${pedidos.ultimoPedidoId}`
       : `📦 ${resumen}`;
   }
-
 
   precioBaseProducto(producto) {
     if (this.estado.moneda === 'USD') return producto.precioUSD;
@@ -280,6 +327,7 @@ class UcjcDescubrimiento extends HTMLElement {
       this.escucharEvento(EVENTO_PREFERENCIAS, this.#onPreferencias),
       this.escucharEvento(EVENTO_CHECKOUT_INICIADO, this.#onCheckout),
       this.escucharEvento(EVENTO_LISTA_PEDIDOS_CAMBIADA, this.#onListaPedidos),
+      this.escucharEvento(EVENTO_CARRITO_CAMBIADO, this.#onCarrito),
     ];
     this.notificarCampana();
     this.notificarMoneda();
@@ -450,6 +498,7 @@ class UcjcDescubrimiento extends HTMLElement {
     }
 
     const esNuevo = prod.id === 'nuevo';
+    const cantidadEnCarrito = this.estado.carritoLineas.get(prod.id) ?? 0;
 
     contenedorModal.innerHTML = `
       <div class="modal-overlay" data-accion="cerrar">
@@ -475,6 +524,11 @@ class UcjcDescubrimiento extends HTMLElement {
                 </form>
               `
               : `
+                ${
+                  cantidadEnCarrito > 0
+                    ? `<span class="estado-carrito-modal">🛒 ${this.t('Ya está en tu carrito')} (${cantidadEnCarrito})</span>`
+                    : ''
+                }
                 <div class="precios-modal">${this.detallePrecio(prod)}</div>
                 <p><strong>${this.t('Categoría')}:</strong> ${this.t(CATEGORIAS.find((c) => c.id === prod.categoria)?.nombre ?? prod.categoria)}</p>
                 <p><strong>${this.t('Tallas disponibles')}:</strong> ${prod.tallas.length > 0 ? prod.tallas.join(', ') : this.t('Única')}</p>
@@ -715,9 +769,14 @@ class UcjcDescubrimiento extends HTMLElement {
       `${lista.length} ${this.t(lista.length === 1 ? 'producto' : 'productos')}`;
 
     raiz.querySelector('.rejilla').innerHTML = lista.length
-      ? lista.map((p) => `
+      ? lista.map((p) => {
+          const cantidadEnCarrito = this.estado.carritoLineas.get(p.id) ?? 0;
+          return `
           <article class="tarjeta">
-            <div class="imagen">${this.t('Imagen')}</div>
+            <div class="imagen">
+              ${this.t('Imagen')}
+              ${cantidadEnCarrito > 0 ? `<span class="badge-carrito">🛒 ${this.t('En el carrito')} (${cantidadEnCarrito})</span>` : ''}
+            </div>
             <div class="info">
               <h4></h4>
               <div class="precios-tarjeta">${this.detallePrecio(p)}</div>
@@ -737,7 +796,8 @@ class UcjcDescubrimiento extends HTMLElement {
               }
             </div>
           </article>
-        `).join('')
+        `;
+        }).join('')
       : `<p class="vacio">${this.t('No hay productos con estos filtros.')}</p>`;
     raiz.querySelectorAll('.tarjeta h4').forEach((titulo, i) => {
       titulo.textContent = this.nombreVisible(lista[i]);

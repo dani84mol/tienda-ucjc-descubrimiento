@@ -2,6 +2,7 @@ import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import { EVENTO_PREFERENCIAS } from '../src/preferencias.js';
+import paquete from '../package.json' with { type: 'json' };
 
 const dom = new JSDOM('<!DOCTYPE html><html><body></body></html>');
 
@@ -20,6 +21,7 @@ const {
   EVENTO_SELECCION_CAMBIADA,
   EVENTO_CHECKOUT_INICIADO,
   EVENTO_LISTA_PEDIDOS_CAMBIADA,
+  EVENTO_CARRITO_CAMBIADO,
 } = await import('../src/main.js');
 
 after(() => {
@@ -104,7 +106,7 @@ test('notificarMoneda emite ucjc:descubrimiento:moneda-cambiada@1 con el detail 
   assert.ok(!Number.isNaN(Date.parse(eventoRecibido.detail.momento)), 'momento debe ser ISO 8601 válido');
 });
 
-test('al montarse con ucjcCampus emite campaña y moneda iniciales, escucha sesión, preferencias, checkout y pedidos y libera las cuatro suscripciones', (t) => {
+test('al montarse con ucjcCampus emite campaña y moneda iniciales, escucha los 5 contratos y libera todas las suscripciones', (t) => {
   const bus = new window.EventTarget();
   const altas = [];
   const emitidos = [];
@@ -141,11 +143,12 @@ test('al montarse con ucjcCampus emite campaña y moneda iniciales, escucha sesi
   assert.equal(componente.estado.esAdmin, true);
 
   const contratos = [
-  EVENTO_SESION_CAMBIADA,
-  EVENTO_PREFERENCIAS,
-  EVENTO_CHECKOUT_INICIADO,
-  EVENTO_LISTA_PEDIDOS_CAMBIADA,
-];
+    EVENTO_SESION_CAMBIADA,
+    EVENTO_PREFERENCIAS,
+    EVENTO_CHECKOUT_INICIADO,
+    EVENTO_LISTA_PEDIDOS_CAMBIADA,
+    EVENTO_CARRITO_CAMBIADO,
+  ];
   const detalle = { idioma: 'en', densidad: 'compacta', momento: '2026-12-09T16:20:00+01:00' };
   const registro = t.mock.method(console, 'log', () => {});
   for (let i = 0; i < 3; i++) bus.dispatchEvent(new CustomEvent(EVENTO_PREFERENCIAS, { detail: detalle }));
@@ -302,16 +305,21 @@ test('eventos inválidos se ignoran por completo y un idioma válido sin traducc
 test('window libera el listener y al remontar solo hay una reacción por evento o clic', (t) => {
   const { componente, buscar } = montar(t);
   const registro = t.mock.method(console, 'log', () => {});
+  const logsPreferencias = () =>
+    registro.mock.calls.filter((c) => c.arguments[1] === EVENTO_PREFERENCIAS);
+
   preferencias('en', 'compacta');
   componente.remove();
   preferencias('es', 'comoda');
   assert.equal(componente.lang, 'en');
-  assert.equal(registro.mock.callCount(), 1);
+  assert.equal(logsPreferencias().length, 1);
+
   document.body.append(componente);
   preferencias('es', 'comoda');
   preferencias('en', 'compacta');
   preferencias('en', 'compacta');
-  assert.equal(registro.mock.callCount(), 4);
+  assert.equal(logsPreferencias().length, 4);
+
   const mostrar = t.mock.method(componente, 'actualizarModal');
   window.dispatchEvent(new CustomEvent(EVENTO_SESION_CAMBIADA, {
     detail: { autenticado: true, usuario: { id: 'a', nombre: 'Admin', email: 'admin@ucjc.edu' } },
@@ -368,7 +376,7 @@ test('cambiar solo la densidad conserva las tarjetas, el foco y el orden alfabé
   assert.equal(buscar('[name="q"]').value, 'Hoodie');
 });
 
-// ---------- v0.2.24: checkout-iniciado@1 y más cobertura ----------
+// ---------- v0.2.25: checkout-iniciado@1 y más cobertura ----------
 
 const CHECKOUT_EJEMPLO = { totalLineas: 2, totalImporte: 39.98, moneda: 'EUR', momento: '2026-12-09T16:30:00+01:00' };
 
@@ -540,7 +548,7 @@ function buscar(c, texto) {
 
 test('exporta los metadatos que pide el shell', async () => {
   const modulo = await import('../src/main.js');
-  assert.deepEqual(modulo.default, { nombre: 'descubrimiento', version: '0.2.24' });
+  assert.deepEqual(modulo.default, { nombre: 'descubrimiento', version: paquete.version });
 });
 
 test('el catálogo arranca con los 8 productos', (t) => {
@@ -681,8 +689,6 @@ test('eliminar un producto pide confirmación y solo lo quita si se acepta', (t)
   assert.match(c.shadowRoot.querySelector('.aviso').textContent, /Producto eliminado: Llavero metálico/);
 });
 
-
-
 // ---------- Contrato ucjc:datos:lista-pedidos-cambiada@1 ----------
 
 const PEDIDOS_EJEMPLO = {
@@ -799,4 +805,81 @@ test('al desmontar el componente deja de escuchar lista-pedidos-cambiada@1', (t)
   lanzarEvento(EVENTO_LISTA_PEDIDOS_CAMBIADA, PEDIDOS_EJEMPLO);
 
   assert.equal(c.estado.listaPedidos, null);
+});
+
+// ---------- Contrato ucjc:compra:carrito-cambiado@1 ----------
+
+const CARRITO_EJEMPLO = {
+  lineas: [
+    {
+      productoId: 'prod-101',
+      nombre: 'Camiseta Técnica UCJC',
+      precio: 19.99,
+      cantidad: 2,
+    },
+  ],
+  totalLineas: 2,
+  momento: '2026-12-09T16:00:00+01:00',
+};
+
+test('carrito-cambiado@1 marca en tarjeta y ficha los productos que ya están en el carrito', (t) => {
+  const c = montarPieza(t);
+
+  lanzarEvento(EVENTO_CARRITO_CAMBIADO, CARRITO_EJEMPLO);
+
+  const tarjeta101 = c.shadowRoot.querySelector('[data-id="prod-101"]').closest('.tarjeta');
+  const tarjeta102 = c.shadowRoot.querySelector('[data-id="prod-102"]').closest('.tarjeta');
+  assert.match(tarjeta101.querySelector('.badge-carrito').textContent, /En el carrito \(2\)/);
+  assert.equal(tarjeta102.querySelector('.badge-carrito'), null);
+
+  tarjeta101.querySelector('[data-accion="ver"]').click();
+  assert.match(c.shadowRoot.querySelector('.estado-carrito-modal').textContent, /Ya está en tu carrito \(2\)/);
+});
+
+test('carrito-cambiado@1 se traduce al inglés y limpia los badges al vaciar el carrito', (t) => {
+  const c = montarPieza(t);
+
+  lanzarEvento(EVENTO_CARRITO_CAMBIADO, CARRITO_EJEMPLO);
+  preferencias('en', 'comoda');
+
+  const tarjeta101 = c.shadowRoot.querySelector('[data-id="prod-101"]').closest('.tarjeta');
+  assert.match(tarjeta101.querySelector('.badge-carrito').textContent, /In cart \(2\)/);
+
+  lanzarEvento(EVENTO_CARRITO_CAMBIADO, {
+    lineas: [],
+    totalLineas: 0,
+    momento: '2026-12-09T16:05:00+01:00',
+  });
+
+  assert.equal(c.shadowRoot.querySelectorAll('.badge-carrito').length, 0);
+  assert.equal(c.estado.carritoLineas.size, 0);
+});
+
+test('carrito-cambiado@1 ignora payloads inválidos y avisa por consola', (t) => {
+  const c = montarPieza(t);
+  const malos = [
+    null,
+    {},
+    { ...CARRITO_EJEMPLO, lineas: 'no-es-lista' },
+    { ...CARRITO_EJEMPLO, totalLineas: -1 },
+    { ...CARRITO_EJEMPLO, momento: 'fecha-invalida' },
+    { ...CARRITO_EJEMPLO, lineas: [{ productoId: 'prod-101', nombre: 'X', precio: 10, cantidad: 0 }] },
+  ];
+
+  for (const detail of malos) {
+    lanzarEvento(EVENTO_CARRITO_CAMBIADO, detail);
+  }
+
+  assert.equal(c.estado.carritoLineas.size, 0);
+  assert.equal(
+    console.warn.mock.calls.filter((l) => l.arguments[1] === EVENTO_CARRITO_CAMBIADO).length,
+    malos.length
+  );
+});
+
+test('al desmontar el componente deja de escuchar carrito-cambiado@1', (t) => {
+  const c = montarPieza(t);
+  c.remove();
+  lanzarEvento(EVENTO_CARRITO_CAMBIADO, CARRITO_EJEMPLO);
+  assert.equal(c.estado.carritoLineas.size, 0);
 });

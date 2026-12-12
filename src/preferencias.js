@@ -66,6 +66,8 @@ const INGLES = new Map(Object.entries({
   'Último pedido': 'Latest order',
   'Todavía no tienes pedidos.': 'You do not have any orders yet.',
   'Sesión cerrada. La lista de pedidos está vacía.': 'Session closed. The order list is empty.',
+  'En el carrito': 'In cart',
+  'Ya está en tu carrito': 'Already in your cart',
 }));
 
 export function traducir(idioma, texto) {

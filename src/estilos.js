@@ -788,4 +788,34 @@ export const ESTILOS = `
     .tarjeta .acciones { flex-direction: column; }
     .btn-ver { min-width: 0; }
   }
+
+  /* ==========================================================
+     13. INDICADOR DE PRODUCTO EN CARRITO (carrito-cambiado@1)
+     ========================================================== */
+  .badge-carrito {
+    position: absolute;
+    top: .5rem;
+    right: .5rem;
+    z-index: 2;
+    padding: .2rem .55rem;
+    border-radius: var(--r-full);
+    background: var(--exito);
+    color: var(--texto-inverso);
+    font-size: .72rem;
+    font-weight: 700;
+    letter-spacing: .01em;
+    box-shadow: var(--sombra-sm);
+  }
+  .estado-carrito-modal {
+    display: inline-flex;
+    align-items: center;
+    gap: .35rem;
+    align-self: flex-start;
+    padding: .3rem .75rem;
+    border-radius: var(--r-full);
+    background: color-mix(in srgb, var(--exito) 12%, var(--superficie));
+    color: var(--exito);
+    font-size: .85rem;
+    font-weight: 700;
+  }
 `;
