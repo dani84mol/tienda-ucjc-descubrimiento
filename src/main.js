@@ -20,6 +20,7 @@ export const EVENTO_CARRITO_CAMBIADO = 'ucjc:compra:carrito-cambiado@1';
 const MONEDAS_CHECKOUT = ['EUR', 'USD', 'GBP'];
 
 const PRECIO_MAXIMO = { EUR: 60, USD: 70, GBP: 50 };
+const TASA_USD = 1.1014;
 const TASA_GBP = 0.8345;
 
 class UcjcDescubrimiento extends HTMLElement {
@@ -509,7 +510,7 @@ class UcjcDescubrimiento extends HTMLElement {
               ? `
                 <form id="form-producto" class="form-producto">
                   <label><span data-texto="Nombre"></span> <input type="text" name="nombre" required /></label>
-                  <label><span><span data-texto="Precio"></span> (€):</span> <input type="number" step="0.01" name="precioEUR" value="${esNuevo ? '' : prod.precioEUR}" required /></label>
+                  <label><span><span data-texto="Precio"></span> (€):</span> <input type="number" min="0" step="0.01" name="precioEUR" value="${esNuevo ? '' : prod.precioEUR}" required /></label>
                   <label><span><span data-texto="Precio"></span> ($):</span> <input type="number" min="0" step="0.01" name="precioUSD" value="${esNuevo ? '' : prod.precioUSD}" required /></label>
                   <label><span><span data-texto="Precio"></span> (£):</span> <input type="number" min="0" step="0.01" name="precioGBP" value="${esNuevo ? '' : (prod.precioGBP ?? '')}" required /></label>
                   <label><span data-texto="Categoría"></span>
@@ -680,28 +681,87 @@ class UcjcDescubrimiento extends HTMLElement {
       if (habiaFicha) this.emitirSeleccion(null);
     });
 
+    raiz.querySelector('#modal-container').addEventListener('input', (e) => {
+      if (e.target.form?.id !== 'form-producto') return;
+      const campo = e.target.name;
+      if (!['precioEUR', 'precioUSD', 'precioGBP'].includes(campo)) return;
+
+      const valor = parseFloat(String(e.target.value).replace(',', '.'));
+      const form = e.target.form;
+
+      if (!Number.isFinite(valor) || valor < 0) {
+        if (campo !== 'precioEUR') form.elements.precioEUR.value = '';
+        if (campo !== 'precioUSD') form.elements.precioUSD.value = '';
+        if (campo !== 'precioGBP') form.elements.precioGBP.value = '';
+        return;
+      }
+
+      const euros =
+        campo === 'precioEUR'
+          ? valor
+          : campo === 'precioUSD'
+            ? valor / TASA_USD
+            : valor / TASA_GBP;
+
+      const redondear = (n) => (Math.round(n * 100) / 100).toFixed(2);
+
+      if (campo !== 'precioEUR') form.elements.precioEUR.value = redondear(euros);
+      if (campo !== 'precioUSD') form.elements.precioUSD.value = redondear(euros * TASA_USD);
+      if (campo !== 'precioGBP') form.elements.precioGBP.value = redondear(euros * TASA_GBP);
+    });
+
     raiz.querySelector('#modal-container').addEventListener('submit', (e) => {
       e.preventDefault();
       if (e.target.id === 'form-producto') {
         const formData = new FormData(e.target);
-        const nombre = formData.get('nombre');
-        const precioEUR = parseFloat(formData.get('precioEUR'));
-        const precioUSD = parseFloat(formData.get('precioUSD'));
-        const precioGBP = parseFloat(formData.get('precioGBP'));
-        if (![precioEUR, precioUSD, precioGBP].every((p) => Number.isFinite(p) && p >= 0)) return;
+        const nombre = String(formData.get('nombre') ?? '').trim();
+        let precioEUR = parseFloat(String(formData.get('precioEUR') ?? '').replace(',', '.'));
+        let precioUSD = parseFloat(String(formData.get('precioUSD') ?? '').replace(',', '.'));
+        let precioGBP = parseFloat(String(formData.get('precioGBP') ?? '').replace(',', '.'));
+
+        // Si solo se introdujo una moneda (por ejemplo en pruebas programáticas), calcula las otras dos
+        const redondear = (n) => Math.round(n * 100) / 100;
+        if (Number.isFinite(precioEUR) && precioEUR >= 0) {
+          if (!Number.isFinite(precioUSD)) precioUSD = redondear(precioEUR * TASA_USD);
+          if (!Number.isFinite(precioGBP)) precioGBP = redondear(precioEUR * TASA_GBP);
+        } else if (Number.isFinite(precioUSD) && precioUSD >= 0) {
+          precioEUR = redondear(precioUSD / TASA_USD);
+          if (!Number.isFinite(precioGBP)) precioGBP = redondear(precioEUR * TASA_GBP);
+        } else if (Number.isFinite(precioGBP) && precioGBP >= 0) {
+          precioEUR = redondear(precioGBP / TASA_GBP);
+          if (!Number.isFinite(precioUSD)) precioUSD = redondear(precioEUR * TASA_USD);
+        }
+
+        if (!nombre || ![precioEUR, precioUSD, precioGBP].every((p) => Number.isFinite(p) && p >= 0)) return;
         const categoria = formData.get('categoria');
 
+        let productoGuardado = null;
+
         if (this.estado.productoSeleccionado.id === 'nuevo') {
-          const nuevoProd = {
+          productoGuardado = {
             id: `prod-${Date.now()}`,
             nombre,
             precioEUR,
             precioUSD,
             precioGBP,
+            descuentoBF: 0,
             categoria,
             tallas: ['M', 'L'],
           };
-          this.estado.listaProductos.push(nuevoProd);
+          this.estado.listaProductos.push(productoGuardado);
+
+          // Asegura que el producto recién creado sea visible en el catálogo
+          const precioEnMonedaActual = this.precioProducto(productoGuardado);
+          if (precioEnMonedaActual > this.estado.precioMax) {
+            this.estado.precioMax = Math.ceil(precioEnMonedaActual / 5) * 5;
+            const rango = raiz.querySelector('input[name="precio"]');
+            if (Number(rango.max) < this.estado.precioMax) rango.max = this.estado.precioMax;
+            rango.value = this.estado.precioMax;
+            raiz.querySelector('.valor-precio').textContent = this.formatearPrecio(this.estado.precioMax);
+          }
+          if (this.estado.categoria !== 'todo' && this.estado.categoria !== categoria) {
+            this.cambiarCategoria('todo');
+          }
         } else {
           const idActual = this.estado.productoSeleccionado.id;
           const prod = this.estado.listaProductos.find((p) => p.id === idActual);
@@ -712,12 +772,16 @@ class UcjcDescubrimiento extends HTMLElement {
             prod.precioUSD = precioUSD;
             prod.precioGBP = precioGBP;
             prod.categoria = categoria;
+            productoGuardado = prod;
           }
         }
 
         this.estado.productoSeleccionado = null;
         this.actualizarModal();
         this.pintarProductos();
+        if (productoGuardado) {
+          this.mostrarAviso(productoGuardado, 'anadido');
+        }
       }
     });
   }

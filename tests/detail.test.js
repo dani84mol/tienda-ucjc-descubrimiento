@@ -351,6 +351,33 @@ test('administración conserva el borrador y muestra el nombre escrito cuando fa
   assert.match(buscar('.aviso').textContent, /Product deleted: Mi camiseta/);
 });
 
+test('administración convierte automáticamente las monedas y añade el nuevo producto al catálogo', (t) => {
+  const { componente, buscar } = montar(t);
+  window.dispatchEvent(new CustomEvent(EVENTO_SESION_CAMBIADA, {
+    detail: { autenticado: true, usuario: { id: 'a', nombre: 'Admin', email: 'admin@ucjc.edu' } },
+  }));
+
+  buscar('[data-accion="nuevo-producto"]').click();
+  buscar('[name="nombre"]').value = 'Chaqueta Premium UCJC';
+
+  const inputEUR = buscar('[name="precioEUR"]');
+  const inputUSD = buscar('[name="precioUSD"]');
+  const inputGBP = buscar('[name="precioGBP"]');
+
+  inputEUR.value = '80';
+  inputEUR.dispatchEvent(new window.Event('input', { bubbles: true }));
+
+  assert.equal(inputUSD.value, '88.11');
+  assert.equal(inputGBP.value, '66.76');
+
+  buscar('#form-producto').dispatchEvent(new window.Event('submit', { cancelable: true, bubbles: true }));
+
+  assert.equal(buscar('#form-producto'), null);
+  assert.equal(buscar('.contador').textContent, '9 productos');
+  assert.equal(componente.estado.listaProductos.at(-1).nombre, 'Chaqueta Premium UCJC');
+  assert.equal(componente.estado.listaProductos.at(-1).precioEUR, 80);
+});
+
 test('cambiar solo la densidad conserva las tarjetas, el foco y el orden alfabético traducido', (t) => {
   const { componente, buscar } = montar(t);
   preferencias('en', 'comoda');

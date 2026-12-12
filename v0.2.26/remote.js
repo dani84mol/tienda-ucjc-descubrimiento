@@ -132,7 +132,7 @@ var e = [
 	}
 ], r = {
 	name: "tienda-ucjc-descubrimiento",
-	version: "0.2.26",
+	version: "0.2.27",
 	private: !0,
 	type: "module",
 	scripts: {
