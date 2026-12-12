@@ -19,6 +19,7 @@ const {
   EVENTO_SESION_CAMBIADA,
   EVENTO_SELECCION_CAMBIADA,
   EVENTO_CHECKOUT_INICIADO,
+  EVENTO_LISTA_PEDIDOS_CAMBIADA,
 } = await import('../src/main.js');
 
 after(() => {
@@ -103,7 +104,7 @@ test('notificarMoneda emite ucjc:descubrimiento:moneda-cambiada@1 con el detail 
   assert.ok(!Number.isNaN(Date.parse(eventoRecibido.detail.momento)), 'momento debe ser ISO 8601 válido');
 });
 
-test('al montarse con ucjcCampus emite campaña y moneda iniciales, escucha sesión, preferencias y checkout y libera las tres suscripciones', (t) => {
+test('al montarse con ucjcCampus emite campaña y moneda iniciales, escucha sesión, preferencias, checkout y pedidos y libera las cuatro suscripciones', (t) => {
   const bus = new window.EventTarget();
   const altas = [];
   const emitidos = [];
@@ -139,7 +140,12 @@ test('al montarse con ucjcCampus emite campaña y moneda iniciales, escucha sesi
   );
   assert.equal(componente.estado.esAdmin, true);
 
-  const contratos = [EVENTO_SESION_CAMBIADA, EVENTO_PREFERENCIAS, EVENTO_CHECKOUT_INICIADO];
+  const contratos = [
+  EVENTO_SESION_CAMBIADA,
+  EVENTO_PREFERENCIAS,
+  EVENTO_CHECKOUT_INICIADO,
+  EVENTO_LISTA_PEDIDOS_CAMBIADA,
+];
   const detalle = { idioma: 'en', densidad: 'compacta', momento: '2026-12-09T16:20:00+01:00' };
   const registro = t.mock.method(console, 'log', () => {});
   for (let i = 0; i < 3; i++) bus.dispatchEvent(new CustomEvent(EVENTO_PREFERENCIAS, { detail: detalle }));
@@ -673,4 +679,124 @@ test('eliminar un producto pide confirmación y solo lo quita si se acepta', (t)
   c.shadowRoot.querySelector('.btn-eliminar[data-id="prod-108"]').click();
   assert.equal(contador(c), '7 productos');
   assert.match(c.shadowRoot.querySelector('.aviso').textContent, /Producto eliminado: Llavero metálico/);
+});
+
+
+
+// ---------- Contrato ucjc:datos:lista-pedidos-cambiada@1 ----------
+
+const PEDIDOS_EJEMPLO = {
+  usuarioId: 'u-123',
+  totalPedidos: 3,
+  ultimoPedidoId: 'PED-2026-1101',
+  momento: '2026-12-09T16:25:00+01:00',
+};
+
+test('lista-pedidos-cambiada@1 muestra el resumen de pedidos sincronizados', (t) => {
+  const c = montarPieza(t);
+  const franja = c.shadowRoot.querySelector('.lista-pedidos');
+
+  assert.ok(franja, 'Debe existir la franja de pedidos');
+  assert.equal(franja.hidden, true);
+
+  lanzarEvento(EVENTO_LISTA_PEDIDOS_CAMBIADA, PEDIDOS_EJEMPLO);
+
+  assert.equal(franja.hidden, false);
+  assert.match(franja.textContent, /Pedidos sincronizados/);
+  assert.match(franja.textContent, /3/);
+  assert.match(franja.textContent, /PED-2026-1101/);
+  assert.deepEqual(c.estado.listaPedidos, PEDIDOS_EJEMPLO);
+});
+
+test('lista-pedidos-cambiada@1 muestra correctamente el estado después del logout', (t) => {
+  const c = montarPieza(t);
+  const franja = c.shadowRoot.querySelector('.lista-pedidos');
+
+  lanzarEvento(EVENTO_LISTA_PEDIDOS_CAMBIADA, PEDIDOS_EJEMPLO);
+  assert.equal(franja.hidden, false);
+
+  lanzarEvento(EVENTO_LISTA_PEDIDOS_CAMBIADA, {
+    usuarioId: null,
+    totalPedidos: 0,
+    ultimoPedidoId: null,
+    momento: '2026-12-09T16:26:00+01:00',
+  });
+
+  assert.equal(franja.hidden, false);
+  assert.match(franja.textContent, /Sesión cerrada/);
+  assert.match(franja.textContent, /lista de pedidos está vacía/);
+  assert.equal(c.estado.listaPedidos.usuarioId, null);
+  assert.equal(c.estado.listaPedidos.totalPedidos, 0);
+});
+
+test('lista-pedidos-cambiada@1 contempla usuarios sin pedidos', (t) => {
+  const c = montarPieza(t);
+
+  lanzarEvento(EVENTO_LISTA_PEDIDOS_CAMBIADA, {
+    usuarioId: 'u-456',
+    totalPedidos: 0,
+    ultimoPedidoId: null,
+    momento: '2026-12-09T16:27:00+01:00',
+  });
+
+  const franja = c.shadowRoot.querySelector('.lista-pedidos');
+  assert.equal(franja.hidden, false);
+  assert.match(franja.textContent, /Todavía no tienes pedidos/);
+});
+
+test('lista-pedidos-cambiada@1 ignora los datos que no cumplen el contrato', (t) => {
+  const c = montarPieza(t);
+  const malos = [
+    null,
+    {},
+    { ...PEDIDOS_EJEMPLO, usuarioId: 123 },
+    { ...PEDIDOS_EJEMPLO, totalPedidos: -1 },
+    { ...PEDIDOS_EJEMPLO, totalPedidos: '3' },
+    { ...PEDIDOS_EJEMPLO, totalPedidos: NaN },
+    { ...PEDIDOS_EJEMPLO, ultimoPedidoId: 123 },
+    { ...PEDIDOS_EJEMPLO, momento: undefined },
+    { ...PEDIDOS_EJEMPLO, momento: 'fecha incorrecta' },
+  ];
+
+  for (const detail of malos) {
+    lanzarEvento(EVENTO_LISTA_PEDIDOS_CAMBIADA, detail);
+  }
+
+  assert.equal(c.shadowRoot.querySelector('.lista-pedidos').hidden, true);
+  assert.equal(c.estado.listaPedidos, null);
+
+  assert.equal(
+    console.warn.mock.calls.filter(
+      (l) => l.arguments[1] === EVENTO_LISTA_PEDIDOS_CAMBIADA
+    ).length,
+    malos.length
+  );
+});
+
+test('la franja de pedidos se traduce al inglés al cambiar las preferencias', (t) => {
+  const c = montarPieza(t);
+
+  lanzarEvento(EVENTO_LISTA_PEDIDOS_CAMBIADA, PEDIDOS_EJEMPLO);
+  preferencias('en', 'comoda');
+
+  const franja = c.shadowRoot.querySelector('.lista-pedidos');
+
+  assert.match(franja.textContent, /Synchronized orders/);
+  assert.match(franja.textContent, /Latest order/);
+  assert.match(franja.textContent, /PED-2026-1101/);
+
+  preferencias('es', 'comoda');
+
+  assert.match(franja.textContent, /Pedidos sincronizados/);
+  assert.match(franja.textContent, /Último pedido/);
+});
+
+test('al desmontar el componente deja de escuchar lista-pedidos-cambiada@1', (t) => {
+  const c = montarPieza(t);
+
+  c.remove();
+
+  lanzarEvento(EVENTO_LISTA_PEDIDOS_CAMBIADA, PEDIDOS_EJEMPLO);
+
+  assert.equal(c.estado.listaPedidos, null);
 });
