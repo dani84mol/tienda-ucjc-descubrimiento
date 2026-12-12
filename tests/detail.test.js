@@ -34,6 +34,7 @@ test('anadirAlCarrito emite ucjc:descubrimiento:anadir-al-carrito@1 con el detai
     id: 'prod-test-001',
     nombre: 'Producto de prueba',
     precioEUR: 24.50,
+    descuentoBF: 20,
   };
 
   let eventoRecibido = null;
@@ -351,7 +352,7 @@ test('administración conserva el borrador y muestra el nombre escrito cuando fa
   assert.match(buscar('.aviso').textContent, /Product deleted: Mi camiseta/);
 });
 
-test('administración convierte automáticamente las monedas y añade el nuevo producto al catálogo', (t) => {
+test('administración convierte automáticamente las monedas y añade el nuevo producto al catálogo con descuento BF', (t) => {
   const { componente, buscar } = montar(t);
   window.dispatchEvent(new CustomEvent(EVENTO_SESION_CAMBIADA, {
     detail: { autenticado: true, usuario: { id: 'a', nombre: 'Admin', email: 'admin@ucjc.edu' } },
@@ -363,9 +364,11 @@ test('administración convierte automáticamente las monedas y añade el nuevo p
   const inputEUR = buscar('[name="precioEUR"]');
   const inputUSD = buscar('[name="precioUSD"]');
   const inputGBP = buscar('[name="precioGBP"]');
+  const inputBF = buscar('[name="descuentoBF"]');
 
   inputEUR.value = '80';
   inputEUR.dispatchEvent(new window.Event('input', { bubbles: true }));
+  inputBF.value = '0';
 
   assert.equal(inputUSD.value, '88.11');
   assert.equal(inputGBP.value, '66.76');
@@ -374,8 +377,28 @@ test('administración convierte automáticamente las monedas y añade el nuevo p
 
   assert.equal(buscar('#form-producto'), null);
   assert.equal(buscar('.contador').textContent, '9 productos');
-  assert.equal(componente.estado.listaProductos.at(-1).nombre, 'Chaqueta Premium UCJC');
-  assert.equal(componente.estado.listaProductos.at(-1).precioEUR, 80);
+  const creado = componente.estado.listaProductos.at(-1);
+  assert.equal(creado.nombre, 'Chaqueta Premium UCJC');
+  assert.equal(creado.precioEUR, 80);
+  assert.equal(creado.descuentoBF, 0);
+});
+
+test('si Black Friday está activo y el producto tiene descuento 0 %, avisa antes de añadir al carrito', (t) => {
+  const c = montarPieza(t);
+  const sinDto = [];
+  const guardarSinDto = (e) => sinDto.push(e.detail);
+  window.addEventListener('ucjc:interno:producto-sin-descuento', guardarSinDto);
+  t.after(() => window.removeEventListener('ucjc:interno:producto-sin-descuento', guardarSinDto));
+
+  c.shadowRoot.querySelector('.boton-black-friday').click();
+
+  // Producto con descuento > 0 no dispara aviso sin-descuento
+  c.anadirAlCarrito(c.estado.listaProductos[0]);
+  assert.equal(sinDto.length, 0);
+
+  // Producto con descuento 0 % sí dispara aviso sin-descuento
+  c.anadirAlCarrito({ id: 'prod-sin-bf', nombre: 'Producto fijo', precioEUR: 15, descuentoBF: 0 });
+  assert.deepEqual(sinDto, [{ productoId: 'prod-sin-bf' }]);
 });
 
 test('cambiar solo la densidad conserva las tarjetas, el foco y el orden alfabético traducido', (t) => {
@@ -450,15 +473,22 @@ test('con un pago en curso no se emite anadir-al-carrito@1 (evita duplicados)', 
   assert.equal(emitidos, 0);
 });
 
-test('«Seguir comprando» quita el aviso y se vuelve a poder añadir', (t) => {
+test('«Seguir comprando» quita el aviso, avisa a Compra y se vuelve a poder añadir', (t) => {
   const c = montarPieza(t);
   let emitidos = 0;
+  let seguirEmitido = 0;
   const contar = () => { emitidos += 1; };
+  const contarSeguir = () => { seguirEmitido += 1; };
   window.addEventListener(EVENTO_ANADIR_AL_CARRITO, contar);
-  t.after(() => window.removeEventListener(EVENTO_ANADIR_AL_CARRITO, contar));
+  window.addEventListener('ucjc:interno:seguir-comprando', contarSeguir);
+  t.after(() => {
+    window.removeEventListener(EVENTO_ANADIR_AL_CARRITO, contar);
+    window.removeEventListener('ucjc:interno:seguir-comprando', contarSeguir);
+  });
   lanzarEvento(EVENTO_CHECKOUT_INICIADO, CHECKOUT_EJEMPLO);
   c.shadowRoot.querySelector('[data-accion="seguir-comprando"]').click();
   assert.equal(c.shadowRoot.querySelector('.pago-en-curso').hidden, true);
+  assert.equal(seguirEmitido, 1);
   assert.ok(botonesAnadirTarjetas(c).every((b) => !b.disabled));
   botonesAnadirTarjetas(c)[0].click();
   assert.equal(emitidos, 1);

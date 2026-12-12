@@ -818,4 +818,11 @@ export const ESTILOS = `
     font-size: .85rem;
     font-weight: 700;
   }
+
+  .cabecera-fija {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  background: var(--ucjc-fondo, var(--ucjc-superficie, inherit));
+}
 `;

@@ -38,6 +38,7 @@ const INGLES = new Map(Object.entries({
   'Añadir Nuevo Producto': 'Add new product',
   'Nombre': 'Name',
   'Precio': 'Price',
+  'Descuento Black Friday (%)': 'Black Friday discount (%)',
   'Guardar': 'Save',
   'Cancelar': 'Cancel',
   'Tallas disponibles': 'Available sizes',

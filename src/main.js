@@ -210,6 +210,7 @@ class UcjcDescubrimiento extends HTMLElement {
     this.pintarPago();
     this.pintarProductos();
     this.actualizarModal();
+    window.dispatchEvent(new CustomEvent('ucjc:interno:seguir-comprando'));
   }
 
   pintarPago() {
@@ -345,32 +346,34 @@ class UcjcDescubrimiento extends HTMLElement {
   pintarEstructura() {
     this.shadowRoot.innerHTML = `
       <style>${ESTILOS}</style>
-      <header class="barra-superior">
-        <div class="lateral lateral-izq">
-          <slot name="usuario"><span class="hueco"></span></slot>
-        </div>
-        <form class="barra-busqueda" role="search">
-          <input type="search" name="q" data-aria="Buscar productos" />
-          <button type="submit" data-texto="Buscar"></button>
-        </form>
-        <div class="lateral lateral-der">
-          <slot name="carrito"><span class="hueco" data-texto="Carrito"></span></slot>
-        </div>
-      </header>
+      <div class="cabecera-fija">
+        <header class="barra-superior">
+          <div class="lateral lateral-izq">
+            <slot name="usuario"><span class="hueco"></span></slot>
+          </div>
+          <form class="barra-busqueda" role="search">
+            <input type="search" name="q" data-aria="Buscar productos" />
+            <button type="submit" data-texto="Buscar"></button>
+          </form>
+          <div class="lateral lateral-der">
+            <slot name="carrito"><span class="hueco" data-texto="Carrito"></span></slot>
+          </div>
+        </header>
 
-      <div class="selector-moneda" role="group" data-aria="Seleccionar moneda">
-        <span data-texto="Moneda"></span>
-        <button type="button" data-moneda="EUR" aria-pressed="true">€ EUR</button>
-        <button type="button" data-moneda="USD" aria-pressed="false">$ USD</button>
-        <button type="button" data-moneda="GBP" aria-pressed="false">£ GBP</button>
-      </div>
-      <section class="franja-black-friday" data-aria="Promoción Black Friday">
-        <div class="bf-titulo">
-          <strong>BLACK FRIDAY</strong>
-          <span data-texto="Descuentos especiales de la tienda UCJC"></span>
+        <div class="selector-moneda" role="group" data-aria="Seleccionar moneda">
+          <span data-texto="Moneda"></span>
+          <button type="button" data-moneda="EUR" aria-pressed="true">€ EUR</button>
+          <button type="button" data-moneda="USD" aria-pressed="false">$ USD</button>
+          <button type="button" data-moneda="GBP" aria-pressed="false">£ GBP</button>
         </div>
-        <button type="button" class="boton-black-friday" aria-pressed="false"></button>
-      </section>
+        <section class="franja-black-friday" data-aria="Promoción Black Friday">
+          <div class="bf-titulo">
+            <strong>BLACK FRIDAY</strong>
+            <span data-texto="Descuentos especiales de la tienda UCJC"></span>
+          </div>
+          <button type="button" class="boton-black-friday" aria-pressed="false"></button>
+        </section>
+      </div>
       <section class="pago-en-curso" role="status" aria-live="polite" hidden></section>
       <section class="lista-pedidos" role="status" aria-live="polite" hidden></section>
       <div id="admin-bar-container"></div>
@@ -513,6 +516,7 @@ class UcjcDescubrimiento extends HTMLElement {
                   <label><span><span data-texto="Precio"></span> (€):</span> <input type="number" min="0" step="0.01" name="precioEUR" value="${esNuevo ? '' : prod.precioEUR}" required /></label>
                   <label><span><span data-texto="Precio"></span> ($):</span> <input type="number" min="0" step="0.01" name="precioUSD" value="${esNuevo ? '' : prod.precioUSD}" required /></label>
                   <label><span><span data-texto="Precio"></span> (£):</span> <input type="number" min="0" step="0.01" name="precioGBP" value="${esNuevo ? '' : (prod.precioGBP ?? '')}" required /></label>
+                  <label><span><span data-texto="Descuento Black Friday (%)"></span>:</span> <input type="number" min="0" max="100" step="1" name="descuentoBF" value="${esNuevo ? 20 : (prod.descuentoBF ?? 0)}" /></label>
                   <label><span data-texto="Categoría"></span>
                     <select name="categoria">
                       ${CATEGORIAS.map((c) => `<option value="${c.id}" ${prod.categoria === c.id ? 'selected' : ''} data-texto="${c.nombre}"></option>`).join('')}
@@ -629,7 +633,16 @@ class UcjcDescubrimiento extends HTMLElement {
     raiz.querySelector('#admin-bar-container').addEventListener('click', (e) => {
       const btnAdmin = e.target.closest('[data-accion="nuevo-producto"]');
       if (btnAdmin) {
-        this.estado.productoSeleccionado = { id: 'nuevo', nombre: '', precioEUR: 0, precioUSD: 0, precioGBP: 0, categoria: 'ropa', tallas: [] };
+        this.estado.productoSeleccionado = {
+          id: 'nuevo',
+          nombre: '',
+          precioEUR: 0,
+          precioUSD: 0,
+          precioGBP: 0,
+          descuentoBF: 20,
+          categoria: 'ropa',
+          tallas: [],
+        };
         this.actualizarModal();
       }
     });
@@ -732,6 +745,12 @@ class UcjcDescubrimiento extends HTMLElement {
           if (!Number.isFinite(precioUSD)) precioUSD = redondear(precioEUR * TASA_USD);
         }
 
+        const descuentoRaw = parseFloat(String(formData.get('descuentoBF') ?? '0').replace(',', '.'));
+        const descuentoBF =
+          Number.isFinite(descuentoRaw) && descuentoRaw >= 0 && descuentoRaw <= 100
+            ? Math.round(descuentoRaw)
+            : 0;
+
         if (!nombre || ![precioEUR, precioUSD, precioGBP].every((p) => Number.isFinite(p) && p >= 0)) return;
         const categoria = formData.get('categoria');
 
@@ -744,7 +763,7 @@ class UcjcDescubrimiento extends HTMLElement {
             precioEUR,
             precioUSD,
             precioGBP,
-            descuentoBF: 0,
+            descuentoBF,
             categoria,
             tallas: ['M', 'L'],
           };
@@ -771,6 +790,7 @@ class UcjcDescubrimiento extends HTMLElement {
             prod.precioEUR = precioEUR;
             prod.precioUSD = precioUSD;
             prod.precioGBP = precioGBP;
+            prod.descuentoBF = descuentoBF;
             prod.categoria = categoria;
             productoGuardado = prod;
           }
@@ -880,6 +900,13 @@ class UcjcDescubrimiento extends HTMLElement {
   anadirAlCarrito(producto) {
     // Con un pago en curso no se añade nada: evita duplicar productos en el pedido que se está pagando.
     if (this.estado.pagoEnCurso) return;
+    if (this.estado.modoBlackFriday && !(Number(producto.descuentoBF) > 0)) {
+      window.dispatchEvent(
+        new CustomEvent('ucjc:interno:producto-sin-descuento', {
+          detail: { productoId: producto.id },
+        })
+      );
+    }
     this.emitirEvento(EVENTO_ANADIR_AL_CARRITO, {
       productoId: producto.id,
       nombre: producto.nombre,
