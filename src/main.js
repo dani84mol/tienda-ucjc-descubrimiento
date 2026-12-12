@@ -152,6 +152,15 @@ class UcjcDescubrimiento extends HTMLElement {
     this.actualizarModal();
   };
 
+  // ---------- Escucha interna: volver-al-carrito desde Compra ----------
+  #onVolverAlCarrito = () => {
+    if (!this.estado.pagoEnCurso) return;
+    this.estado.pagoEnCurso = null;
+    this.pintarPago();
+    this.pintarProductos();
+    this.actualizarModal();
+  };
+
   // ---------- Escucha: lista-pedidos-cambiada@1 ----------
   // Reacción visible: muestra el estado sincronizado de los pedidos del usuario.
   #onListaPedidos = (e) => {
@@ -359,6 +368,7 @@ class UcjcDescubrimiento extends HTMLElement {
       this.setAttribute('data-densidad', this.estado.densidad);
       this.actualizarIdioma();
     }
+    window.addEventListener('ucjc:interno:volver-al-carrito', this.#onVolverAlCarrito);
     this.#quitar = [
       this.escucharEvento(EVENTO_SESION_CAMBIADA, this.#onSesion),
       this.escucharEvento(EVENTO_PREFERENCIAS, this.#onPreferencias),
@@ -366,6 +376,7 @@ class UcjcDescubrimiento extends HTMLElement {
       this.escucharEvento(EVENTO_LISTA_PEDIDOS_CAMBIADA, this.#onListaPedidos),
       this.escucharEvento(EVENTO_CARRITO_CAMBIADO, this.#onCarrito),
       this.escucharEvento(EVENTO_PEDIDO_CONFIRMADO, this.#onPedidoConfirmado),
+      () => window.removeEventListener('ucjc:interno:volver-al-carrito', this.#onVolverAlCarrito),
     ];
     this.notificarCampana();
     this.notificarMoneda();

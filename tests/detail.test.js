@@ -496,6 +496,19 @@ test('«Seguir comprando» quita el aviso, avisa a Compra y se vuelve a poder a�
   assert.equal(emitidos, 1);
 });
 
+test('al recibir ucjc:interno:volver-al-carrito desde Compra se quita «Pago en curso» y se reactivan los botones', (t) => {
+  const c = montarPieza(t);
+  lanzarEvento(EVENTO_CHECKOUT_INICIADO, CHECKOUT_EJEMPLO);
+  assert.equal(c.shadowRoot.querySelector('.pago-en-curso').hidden, false);
+  assert.ok(botonesAnadirTarjetas(c).every((b) => b.disabled));
+
+  lanzarEvento('ucjc:interno:volver-al-carrito');
+
+  assert.equal(c.estado.pagoEnCurso, null);
+  assert.equal(c.shadowRoot.querySelector('.pago-en-curso').hidden, true);
+  assert.ok(botonesAnadirTarjetas(c).every((b) => !b.disabled));
+});
+
 test('al confirmar el pedido (pedido-confirmado@2) se quita «Pago en curso» y se vuelve a poder añadir', (t) => {
   const c = montarPieza(t);
   lanzarEvento(EVENTO_CHECKOUT_INICIADO, CHECKOUT_EJEMPLO);
