@@ -62,6 +62,10 @@ const INGLES = new Map(Object.entries({
   'artículos': 'items',
   '«Añadir» está en pausa para no duplicar el pedido.': '“Add” is paused so the order is not duplicated.',
   'Seguir comprando': 'Keep shopping',
+  'Pedidos sincronizados': 'Synchronized orders',
+  'Último pedido': 'Latest order',
+  'Todavía no tienes pedidos.': 'You do not have any orders yet.',
+  'Sesión cerrada. La lista de pedidos está vacía.': 'Session closed. The order list is empty.',
 }));
 
 export function traducir(idioma, texto) {

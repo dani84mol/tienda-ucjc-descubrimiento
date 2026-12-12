@@ -637,6 +637,25 @@ export const ESTILOS = `
     background: var(--ucjc-brand-bright, #146b7a);
     color: var(--ucjc-panel, #fbfcfb);
   }
+
+  /* Estado sincronizado de la lista de pedidos (Datos) */
+  .lista-pedidos {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--espacio);
+    margin: var(--espacio) var(--espacio-lg) 0;
+    padding: var(--espacio) var(--espacio-lg);
+    border: 1px solid var(--aviso-borde);
+    border-radius: var(--r-md);
+    background: var(--aviso-suave);
+    color: var(--texto);
+    font-size: .9rem;
+    font-weight: 500;
+  }
+  .lista-pedidos[hidden] {
+    display: none;
+  }
   .pago-en-curso[hidden] { display: none; }
   .pago-en-curso small { flex: 1 1 14rem; }
   .pago-en-curso button {

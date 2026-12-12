@@ -13,6 +13,7 @@ export const EVENTO_CAMPANA_CAMBIADA = 'ucjc:descubrimiento:campana-cambiada@1';
 export const EVENTO_MONEDA_CAMBIADA = 'ucjc:descubrimiento:moneda-cambiada@1';
 export const EVENTO_SELECCION_CAMBIADA = 'ucjc:descubrimiento:seleccion-cambiada@1';
 export const EVENTO_SESION_CAMBIADA = 'ucjc:identidad:sesion-cambiada@1';
+export const EVENTO_LISTA_PEDIDOS_CAMBIADA = 'ucjc:datos:lista-pedidos-cambiada@1';
 // Firmado el 09/12 (contratos v0.2.16): Compra lo manda al pulsar «Ir a pagar»; Descubrimiento lo escucha.
 export const EVENTO_CHECKOUT_INICIADO = 'ucjc:compra:checkout-iniciado@1';
 const MONEDAS_CHECKOUT = ['EUR', 'USD', 'GBP'];
@@ -45,6 +46,7 @@ class UcjcDescubrimiento extends HTMLElement {
       usuarioActivo: null,
       esAdmin: false,
       pagoEnCurso: null, // { totalLineas, totalImporte, moneda } mientras Compra tiene un pago abierto
+      listaPedidos: null, // Último estado recibido desde Datos
       listaProductos: PRODUCTOS.map((p) => ({ ...p, tallas: [...p.tallas] })),
     };
   }
@@ -116,6 +118,44 @@ class UcjcDescubrimiento extends HTMLElement {
     this.actualizarModal();
   };
 
+  // ---------- Escucha: lista-pedidos-cambiada@1 ----------
+  // Reacción visible: muestra el estado sincronizado de los pedidos del usuario.
+  #onListaPedidos = (e) => {
+    const d = e.detail || {};
+
+    const valido =
+      (typeof d.usuarioId === 'string' || d.usuarioId === null) &&
+      typeof d.totalPedidos === 'number' &&
+      Number.isFinite(d.totalPedidos) &&
+      d.totalPedidos >= 0 &&
+      (typeof d.ultimoPedidoId === 'string' || d.ultimoPedidoId === null) &&
+      typeof d.momento === 'string' &&
+      !Number.isNaN(Date.parse(d.momento));
+
+    if (!valido) {
+      console.warn(
+        '[evento ucjc]',
+        EVENTO_LISTA_PEDIDOS_CAMBIADA,
+        'Datos que no cumplen el contrato; se ignora',
+        d
+      );
+      return;
+    }
+
+    console.log('[evento ucjc]', EVENTO_LISTA_PEDIDOS_CAMBIADA, d);
+
+    this.estado.listaPedidos = {
+      usuarioId: d.usuarioId,
+      totalPedidos: d.totalPedidos,
+      ultimoPedidoId: d.ultimoPedidoId,
+      momento: d.momento,
+    };
+
+    this.pintarListaPedidos();
+  };
+
+
+
   seguirComprando() {
     this.estado.pagoEnCurso = null;
     this.pintarPago();
@@ -140,6 +180,37 @@ class UcjcDescubrimiento extends HTMLElement {
       <small>${this.t('«Añadir» está en pausa para no duplicar el pedido.')}</small>
       <button type="button" data-accion="seguir-comprando">${this.t('Seguir comprando')}</button>`;
   }
+
+  pintarListaPedidos() {
+    const franja = this.shadowRoot.querySelector('.lista-pedidos');
+    const pedidos = this.estado.listaPedidos;
+
+    if (!franja) return;
+
+    franja.hidden = !pedidos;
+
+    if (!pedidos) {
+      franja.textContent = '';
+      return;
+    }
+
+    if (pedidos.usuarioId === null && pedidos.totalPedidos === 0) {
+      franja.textContent = `📦 ${this.t('Sesión cerrada. La lista de pedidos está vacía.')}`;
+      return;
+    }
+
+    if (pedidos.totalPedidos === 0) {
+      franja.textContent = `📦 ${this.t('Todavía no tienes pedidos.')}`;
+      return;
+    }
+
+    const resumen = this.t('Pedidos sincronizados') + `: ${pedidos.totalPedidos}`;
+
+    franja.textContent = pedidos.ultimoPedidoId
+      ? `📦 ${resumen} · ${this.t('Último pedido')}: ${pedidos.ultimoPedidoId}`
+      : `📦 ${resumen}`;
+  }
+
 
   precioBaseProducto(producto) {
     if (this.estado.moneda === 'USD') return producto.precioUSD;
@@ -208,6 +279,7 @@ class UcjcDescubrimiento extends HTMLElement {
       this.escucharEvento(EVENTO_SESION_CAMBIADA, this.#onSesion),
       this.escucharEvento(EVENTO_PREFERENCIAS, this.#onPreferencias),
       this.escucharEvento(EVENTO_CHECKOUT_INICIADO, this.#onCheckout),
+      this.escucharEvento(EVENTO_LISTA_PEDIDOS_CAMBIADA, this.#onListaPedidos),
     ];
     this.notificarCampana();
     this.notificarMoneda();
@@ -251,6 +323,7 @@ class UcjcDescubrimiento extends HTMLElement {
         <button type="button" class="boton-black-friday" aria-pressed="false"></button>
       </section>
       <section class="pago-en-curso" role="status" aria-live="polite" hidden></section>
+      <section class="lista-pedidos" role="status" aria-live="polite" hidden></section>
       <div id="admin-bar-container"></div>
 
       <nav class="navegacion" data-aria="Categorías">
@@ -326,6 +399,7 @@ class UcjcDescubrimiento extends HTMLElement {
     }
     if (this.#avisoActivo) this.pintarAviso();
     this.pintarPago();
+    this.pintarListaPedidos();
   }
 
   actualizarBotonCampana() {
@@ -719,4 +793,4 @@ if (!customElements.get('ucjc-descubrimiento')) {
 export default {
   nombre: 'descubrimiento',
   version: paquete.version,
-};
+};
