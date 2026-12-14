@@ -590,6 +590,11 @@ var d = "ucjc:descubrimiento:anadir-al-carrito@1", f = "ucjc:descubrimiento:camp
 		let e = this.shadowRoot;
 		e.querySelector(".boton-black-friday").addEventListener("click", () => {
 			this.estado.modoBlackFriday = !this.estado.modoBlackFriday, this.actualizarBotonCampana(), this.pintarProductos(), this.actualizarModal(), this.notificarCampana();
+			let e = this.estado.productoSeleccionado;
+			if (e && e.id !== "nuevo" && !e.editando) {
+				let t = this.estado.listaProductos.find((t) => t.id === e.id) ?? e;
+				this.emitirSeleccion(t);
+			}
 		}), e.querySelector(".selector-moneda").addEventListener("click", (t) => {
 			let n = t.target.closest("button[data-moneda]");
 			if (!n) return;
@@ -627,13 +632,21 @@ var d = "ucjc:descubrimiento:anadir-al-carrito@1", f = "ucjc:descubrimiento:camp
 			let t = e.target.closest("button[data-accion]");
 			if (!t) return;
 			let n = t.dataset.id, r = this.estado.listaProductos.find((e) => e.id === n);
-			t.dataset.accion === "anadir" && this.anadirAlCarrito(r), t.dataset.accion === "ver" && (this.estado.productoSeleccionado = {
+			if (t.dataset.accion === "anadir" && this.anadirAlCarrito(r), t.dataset.accion === "ver" && (this.estado.productoSeleccionado = {
 				...r,
 				editando: !1
 			}, this.actualizarModal(), this.emitirSeleccion(r)), t.dataset.accion === "editar" && (this.estado.productoSeleccionado = {
 				...r,
 				editando: !0
-			}, this.actualizarModal()), t.dataset.accion === "eliminar" && window.confirm(`${this.t("¿Eliminar este producto?")} ${this.nombreVisible(r)}`) && (this.estado.listaProductos = this.estado.listaProductos.filter((e) => e.id !== n), this.pintarProductos(), this.mostrarAviso(r, "eliminado"));
+			}, this.actualizarModal()), t.dataset.accion === "eliminar" && window.confirm(`${this.t("¿Eliminar este producto?")} ${this.nombreVisible(r)}`)) {
+				this.estado.listaProductos = this.estado.listaProductos.filter((e) => e.id !== n);
+				let e = this.estado.productoSeleccionado;
+				if (e && e.id === n) {
+					let t = !e.editando;
+					this.estado.productoSeleccionado = null, this.actualizarModal(), t && this.emitirSeleccion(null);
+				}
+				this.pintarProductos(), this.mostrarAviso(r, "eliminado");
+			}
 		}), e.querySelector("#modal-container").addEventListener("click", (e) => {
 			if (e.target.closest(".modal-contenido") && !e.target.closest("button[data-accion=\"cerrar\"]")) {
 				if (e.target.closest("[data-accion=\"anadir-modal\"]")) {
@@ -644,8 +657,8 @@ var d = "ucjc:descubrimiento:anadir-al-carrito@1", f = "ucjc:descubrimiento:camp
 				e.target.closest("[data-accion=\"pasar-a-editar\"]") && (this.estado.productoSeleccionado.editando = !0, this.actualizarModal());
 				return;
 			}
-			let t = this.estado.productoSeleccionado && this.estado.productoSeleccionado.id !== "nuevo";
-			this.estado.productoSeleccionado = null, this.actualizarModal(), t && this.emitirSeleccion(null);
+			let t = this.estado.productoSeleccionado, n = !(!t || t.id === "nuevo" || t.editando);
+			this.estado.productoSeleccionado = null, this.actualizarModal(), n && this.emitirSeleccion(null);
 		}), e.querySelector("#modal-container").addEventListener("input", (e) => {
 			if (e.target.form?.id !== "form-producto") return;
 			let t = e.target.name;
@@ -694,7 +707,8 @@ var d = "ucjc:descubrimiento:anadir-al-carrito@1", f = "ucjc:descubrimiento:camp
 					let e = this.estado.productoSeleccionado.id, t = this.estado.listaProductos.find((t) => t.id === e);
 					t && (t.nombre !== r && delete t.nombreEN, t.nombre = r, t.precioEUR = i, t.precioUSD = a, t.precioGBP = o, t.descuentoBF = l, t.categoria = u, d = t);
 				}
-				this.estado.productoSeleccionado = null, this.actualizarModal(), this.pintarProductos(), d && this.mostrarAviso(d, "anadido");
+				let f = this.estado.productoSeleccionado, p = !(!f || f.id === "nuevo" || f.editando);
+				this.estado.productoSeleccionado = null, this.actualizarModal(), p && this.emitirSeleccion(null), this.pintarProductos(), d && this.mostrarAviso(d, "anadido");
 			}
 		});
 	}
