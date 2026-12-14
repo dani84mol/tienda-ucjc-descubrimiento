@@ -975,3 +975,54 @@ test('al desmontar el componente deja de escuchar carrito-cambiado@1', (t) => {
   lanzarEvento(EVENTO_CARRITO_CAMBIADO, CARRITO_EJEMPLO);
   assert.equal(c.estado.carritoLineas.size, 0);
 });
+
+// ---------- Cobertura extra de seleccion-cambiada@1 ----------
+
+test('activar Black Friday con la ficha abierta vuelve a emitir seleccion-cambiada@1 con el precio rebajado', (t) => {
+  const c = montarPieza(t);
+  const recibidos = [];
+  const guardar = (e) => recibidos.push(e.detail);
+  window.addEventListener(EVENTO_SELECCION_CAMBIADA, guardar);
+  t.after(() => window.removeEventListener(EVENTO_SELECCION_CAMBIADA, guardar));
+
+  c.shadowRoot.querySelector('.rejilla [data-accion="ver"][data-id="prod-101"]').click();
+  c.shadowRoot.querySelector('.boton-black-friday').click();
+
+  assert.equal(recibidos.length, 2);
+  assert.equal(recibidos[0].precio, 19.99);
+  assert.equal(recibidos[1].precio, 15.99);
+});
+
+test('abrir edición directa desde la tarjeta y cancelar no emite seleccion-cambiada@1', (t) => {
+  const c = montarPieza(t);
+  lanzarEvento(EVENTO_SESION_CAMBIADA, { autenticado: true, usuario: { id: 'u-a', email: 'admin@ucjc.edu', nombre: 'Admin' } });
+  const recibidos = [];
+  const guardar = (e) => recibidos.push(e.detail);
+  window.addEventListener(EVENTO_SELECCION_CAMBIADA, guardar);
+  t.after(() => window.removeEventListener(EVENTO_SELECCION_CAMBIADA, guardar));
+
+  c.shadowRoot.querySelector('.btn-editar[data-id="prod-101"]').click();
+  c.shadowRoot.querySelector('.modal-contenido [data-accion="cerrar"]').click();
+
+  assert.equal(recibidos.length, 0);
+});
+
+test('guardar edición desde una ficha abierta cierra el modal y emite seleccion-cambiada@1 con null', (t) => {
+  const c = montarPieza(t);
+  lanzarEvento(EVENTO_SESION_CAMBIADA, { autenticado: true, usuario: { id: 'u-a', email: 'admin@ucjc.edu', nombre: 'Admin' } });
+  const recibidos = [];
+  const guardar = (e) => recibidos.push(e.detail);
+  window.addEventListener(EVENTO_SELECCION_CAMBIADA, guardar);
+  t.after(() => window.removeEventListener(EVENTO_SELECCION_CAMBIADA, guardar));
+
+  c.shadowRoot.querySelector('.rejilla [data-accion="ver"][data-id="prod-101"]').click();
+  c.shadowRoot.querySelector('.btn-editar-modal').click();
+  c.shadowRoot.querySelector('#form-producto').dispatchEvent(new window.Event('submit', { cancelable: true, bubbles: true }));
+
+  assert.equal(recibidos.length, 2);
+  assert.equal(recibidos[0].productoId, 'prod-101');
+  assert.deepEqual(
+    { productoId: recibidos[1].productoId, nombre: recibidos[1].nombre, precio: recibidos[1].precio },
+    { productoId: null, nombre: null, precio: null }
+  );
+});

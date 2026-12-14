@@ -614,6 +614,11 @@ class UcjcDescubrimiento extends HTMLElement {
       this.pintarProductos();
       this.actualizarModal();
       this.notificarCampana();
+      const sel = this.estado.productoSeleccionado;
+      if (sel && sel.id !== 'nuevo' && !sel.editando) {
+        const actual = this.estado.listaProductos.find((p) => p.id === sel.id) ?? sel;
+        this.emitirSeleccion(actual);
+      }
     });
 
     raiz.querySelector('.selector-moneda').addEventListener('click', (e) => {
@@ -713,6 +718,13 @@ class UcjcDescubrimiento extends HTMLElement {
       if (boton.dataset.accion === 'eliminar') {
         if (window.confirm(`${this.t('¿Eliminar este producto?')} ${this.nombreVisible(producto)}`)) {
           this.estado.listaProductos = this.estado.listaProductos.filter((p) => p.id !== id);
+          const sel = this.estado.productoSeleccionado;
+          if (sel && sel.id === id) {
+            const habiaFicha = !sel.editando;
+            this.estado.productoSeleccionado = null;
+            this.actualizarModal();
+            if (habiaFicha) this.emitirSeleccion(null);
+          }
           this.pintarProductos();
           this.mostrarAviso(producto, 'eliminado');
         }
@@ -735,7 +747,8 @@ class UcjcDescubrimiento extends HTMLElement {
         return;
       }
 
-      const habiaFicha = this.estado.productoSeleccionado && this.estado.productoSeleccionado.id !== 'nuevo';
+      const sel = this.estado.productoSeleccionado;
+      const habiaFicha = Boolean(sel && sel.id !== 'nuevo' && !sel.editando);
       this.estado.productoSeleccionado = null;
       this.actualizarModal();
       if (habiaFicha) this.emitirSeleccion(null);
@@ -843,8 +856,11 @@ class UcjcDescubrimiento extends HTMLElement {
           }
         }
 
+        const selAnterior = this.estado.productoSeleccionado;
+        const habiaFicha = Boolean(selAnterior && selAnterior.id !== 'nuevo' && !selAnterior.editando);
         this.estado.productoSeleccionado = null;
         this.actualizarModal();
+        if (habiaFicha) this.emitirSeleccion(null);
         this.pintarProductos();
         if (productoGuardado) {
           this.mostrarAviso(productoGuardado, 'anadido');
