@@ -9,16 +9,20 @@ import {
 } from './preferencias.js';
 
 export const EVENTO_ANADIR_AL_CARRITO = 'ucjc:descubrimiento:anadir-al-carrito@1';
+export const EVENTO_ANADIR_AL_CARRITO_V2 = 'ucjc:descubrimiento:anadir-al-carrito@2';
 export const EVENTO_CAMPANA_CAMBIADA = 'ucjc:descubrimiento:campana-cambiada@1';
 export const EVENTO_MONEDA_CAMBIADA = 'ucjc:descubrimiento:moneda-cambiada@1';
 export const EVENTO_SELECCION_CAMBIADA = 'ucjc:descubrimiento:seleccion-cambiada@1';
 export const EVENTO_SESION_CAMBIADA = 'ucjc:identidad:sesion-cambiada@1';
 export const EVENTO_LISTA_PEDIDOS_CAMBIADA = 'ucjc:datos:lista-pedidos-cambiada@1';
-// Firmado el 09/12 (contratos v0.2.16): Compra lo manda al pulsar «Ir a pagar»; Descubrimiento lo escucha.
+export const EVENTO_LISTA_PEDIDOS_CAMBIADA_V2 = 'ucjc:datos:lista-pedidos-cambiada@2';
 export const EVENTO_CHECKOUT_INICIADO = 'ucjc:compra:checkout-iniciado@1';
 export const EVENTO_CARRITO_CAMBIADO = 'ucjc:compra:carrito-cambiado@1';
+export const EVENTO_CARRITO_CAMBIADO_V2 = 'ucjc:compra:carrito-cambiado@2';
 export const EVENTO_PEDIDO_CONFIRMADO = 'ucjc:compra:pedido-confirmado@2';
-const MONEDAS_CHECKOUT = ['EUR', 'USD', 'GBP'];
+
+const MONEDAS_VALIDAS = ['EUR', 'USD', 'GBP'];
+const CAUSAS_LISTA_PEDIDOS = new Set(['carga', 'pedido', 'logout', 'login']);
 
 const PRECIO_MAXIMO = { EUR: 60, USD: 70, GBP: 50 };
 const TASA_USD = 1.1014;
@@ -27,6 +31,7 @@ const TASA_GBP = 0.8345;
 class UcjcDescubrimiento extends HTMLElement {
   #quitar = [];
   #avisoActivo = null;
+  #revisionesLista = new Map();
 
   constructor() {
     super();
@@ -50,7 +55,7 @@ class UcjcDescubrimiento extends HTMLElement {
       esAdmin: false,
       pagoEnCurso: null, // { totalLineas, totalImporte, moneda } mientras Compra tiene un pago abierto
       listaPedidos: null, // Último estado recibido desde Datos
-      carritoLineas: new Map(), // Map<productoId, cantidad> según ucjc:compra:carrito-cambiado@1
+      carritoLineas: new Map(), // Map<productoId, cantidad> según carrito-cambiado@1 / @2
       listaProductos: PRODUCTOS.map((p) => ({ ...p, tallas: [...p.tallas] })),
     };
   }
@@ -105,12 +110,11 @@ class UcjcDescubrimiento extends HTMLElement {
   };
 
   // ---------- Escucha: checkout-iniciado@1 ----------
-  // Reacción visible: franja «Pago en curso» y «Añadir» en pausa para no duplicar el pedido.
   #onCheckout = (e) => {
     const d = e.detail || {};
     const valido = Number.isInteger(d.totalLineas) && d.totalLineas >= 1 &&
       Number.isFinite(d.totalImporte) && d.totalImporte >= 0 &&
-      MONEDAS_CHECKOUT.includes(d.moneda) &&
+      MONEDAS_VALIDAS.includes(d.moneda) &&
       typeof d.momento === 'string' && !Number.isNaN(Date.parse(d.momento));
     if (!valido) {
       console.warn('[evento ucjc]', EVENTO_CHECKOUT_INICIADO, 'Datos que no cumplen el contrato; se ignora', d);
@@ -124,7 +128,6 @@ class UcjcDescubrimiento extends HTMLElement {
   };
 
   // ---------- Escucha: pedido-confirmado@2 ----------
-  // Reacción visible: cierra «Pago en curso» y reactiva los botones «Añadir» tras confirmar la compra.
   #onPedidoConfirmado = (e) => {
     const d = e.detail || {};
     const valido =
@@ -134,7 +137,7 @@ class UcjcDescubrimiento extends HTMLElement {
       d.usuarioId.length > 0 &&
       typeof d.creadoEn === 'string' &&
       !Number.isNaN(Date.parse(d.creadoEn)) &&
-      MONEDAS_CHECKOUT.includes(d.moneda) &&
+      MONEDAS_VALIDAS.includes(d.moneda) &&
       typeof d.total === 'number' &&
       Number.isFinite(d.total) &&
       Array.isArray(d.lineas);
@@ -161,21 +164,36 @@ class UcjcDescubrimiento extends HTMLElement {
     this.actualizarModal();
   };
 
-  // ---------- Escucha: lista-pedidos-cambiada@1 ----------
-  // Reacción visible: muestra el estado sincronizado de los pedidos del usuario.
-  #onListaPedidos = (e) => {
-    const d = e.detail || {};
+  // ---------- Escucha: lista-pedidos-cambiada@1 y @2 ----------
+  #validarListaPedidos(d, { version2 = false } = {}) {
+    if (!d || typeof d !== 'object' || Array.isArray(d)) return false;
 
-    const valido =
+    const baseValida =
       (typeof d.usuarioId === 'string' || d.usuarioId === null) &&
       typeof d.totalPedidos === 'number' &&
-      Number.isFinite(d.totalPedidos) &&
+      Number.isInteger(d.totalPedidos) &&
       d.totalPedidos >= 0 &&
       (typeof d.ultimoPedidoId === 'string' || d.ultimoPedidoId === null) &&
       typeof d.momento === 'string' &&
       !Number.isNaN(Date.parse(d.momento));
 
-    if (!valido) {
+    if (!baseValida) return false;
+    if (d.totalPedidos === 0 && d.ultimoPedidoId !== null) return false;
+    if (d.totalPedidos > 0 && d.ultimoPedidoId === null) return false;
+    if (d.usuarioId === null && (d.totalPedidos !== 0 || d.ultimoPedidoId !== null)) return false;
+
+    if (version2) {
+      if (!CAUSAS_LISTA_PEDIDOS.has(d.causa)) return false;
+      if (!Number.isInteger(d.revision) || d.revision < 1) return false;
+    }
+
+    return true;
+  }
+
+  #onListaPedidos = (e) => {
+    const d = e.detail || {};
+
+    if (!this.#validarListaPedidos(d, { version2: false })) {
       console.warn(
         '[evento ucjc]',
         EVENTO_LISTA_PEDIDOS_CAMBIADA,
@@ -197,10 +215,40 @@ class UcjcDescubrimiento extends HTMLElement {
     this.pintarListaPedidos();
   };
 
-  // ---------- Escucha: carrito-cambiado@1 ----------
-  // Reacción visible: marca en catálogo y ficha qué productos están en el carrito y cuántas unidades.
-  #onCarrito = (e) => {
+  #onListaPedidosV2 = (e) => {
     const d = e.detail || {};
+
+    if (!this.#validarListaPedidos(d, { version2: true })) {
+      console.warn(
+        '[evento ucjc]',
+        EVENTO_LISTA_PEDIDOS_CAMBIADA_V2,
+        'Datos que no cumplen el contrato; se ignora',
+        d
+      );
+      return;
+    }
+
+    const claveRev = d.usuarioId ?? '__null__';
+    const revAnterior = this.#revisionesLista.get(claveRev) ?? 0;
+    if (d.revision <= revAnterior) return;
+    this.#revisionesLista.set(claveRev, d.revision);
+
+    console.log('[evento ucjc]', EVENTO_LISTA_PEDIDOS_CAMBIADA_V2, d);
+
+    this.estado.listaPedidos = {
+      usuarioId: d.usuarioId,
+      totalPedidos: d.totalPedidos,
+      ultimoPedidoId: d.ultimoPedidoId,
+      momento: d.momento,
+      causa: d.causa,
+      revision: d.revision,
+    };
+
+    this.pintarListaPedidos();
+  };
+
+  // ---------- Escucha: carrito-cambiado@1 y @2 ----------
+  #procesarCarrito(d, nombreEvento, { exigirMoneda = false } = {}) {
     const lineasValidas =
       Array.isArray(d.lineas) &&
       d.lineas.every(
@@ -219,20 +267,21 @@ class UcjcDescubrimiento extends HTMLElement {
       lineasValidas &&
       Number.isInteger(d.totalLineas) &&
       d.totalLineas >= 0 &&
+      (!exigirMoneda || MONEDAS_VALIDAS.includes(d.moneda)) &&
       typeof d.momento === 'string' &&
       !Number.isNaN(Date.parse(d.momento));
 
     if (!valido) {
       console.warn(
         '[evento ucjc]',
-        EVENTO_CARRITO_CAMBIADO,
+        nombreEvento,
         'Datos que no cumplen el contrato; se ignora',
         d
       );
       return;
     }
 
-    console.log('[evento ucjc]', EVENTO_CARRITO_CAMBIADO, d);
+    console.log('[evento ucjc]', nombreEvento, d);
 
     const mapa = new Map();
     for (const linea of d.lineas) {
@@ -247,6 +296,14 @@ class UcjcDescubrimiento extends HTMLElement {
 
     this.pintarProductos();
     this.actualizarModal();
+  }
+
+  #onCarrito = (e) => {
+    this.#procesarCarrito(e.detail || {}, EVENTO_CARRITO_CAMBIADO, { exigirMoneda: false });
+  };
+
+  #onCarritoV2 = (e) => {
+    this.#procesarCarrito(e.detail || {}, EVENTO_CARRITO_CAMBIADO_V2, { exigirMoneda: true });
   };
 
   seguirComprando() {
@@ -374,7 +431,9 @@ class UcjcDescubrimiento extends HTMLElement {
       this.escucharEvento(EVENTO_PREFERENCIAS, this.#onPreferencias),
       this.escucharEvento(EVENTO_CHECKOUT_INICIADO, this.#onCheckout),
       this.escucharEvento(EVENTO_LISTA_PEDIDOS_CAMBIADA, this.#onListaPedidos),
+      this.escucharEvento(EVENTO_LISTA_PEDIDOS_CAMBIADA_V2, this.#onListaPedidosV2),
       this.escucharEvento(EVENTO_CARRITO_CAMBIADO, this.#onCarrito),
+      this.escucharEvento(EVENTO_CARRITO_CAMBIADO_V2, this.#onCarritoV2),
       this.escucharEvento(EVENTO_PEDIDO_CONFIRMADO, this.#onPedidoConfirmado),
       () => window.removeEventListener('ucjc:interno:volver-al-carrito', this.#onVolverAlCarrito),
     ];
@@ -694,6 +753,7 @@ class UcjcDescubrimiento extends HTMLElement {
           descuentoBF: 20,
           categoria: 'ropa',
           tallas: [],
+          fichaAbierta: false,
         };
         this.actualizarModal();
       }
@@ -707,12 +767,12 @@ class UcjcDescubrimiento extends HTMLElement {
 
       if (boton.dataset.accion === 'anadir') this.anadirAlCarrito(producto);
       if (boton.dataset.accion === 'ver') {
-        this.estado.productoSeleccionado = { ...producto, editando: false };
+        this.estado.productoSeleccionado = { ...producto, editando: false, fichaAbierta: true };
         this.actualizarModal();
         this.emitirSeleccion(producto);
       }
       if (boton.dataset.accion === 'editar') {
-        this.estado.productoSeleccionado = { ...producto, editando: true };
+        this.estado.productoSeleccionado = { ...producto, editando: true, fichaAbierta: false };
         this.actualizarModal();
       }
       if (boton.dataset.accion === 'eliminar') {
@@ -720,7 +780,7 @@ class UcjcDescubrimiento extends HTMLElement {
           this.estado.listaProductos = this.estado.listaProductos.filter((p) => p.id !== id);
           const sel = this.estado.productoSeleccionado;
           if (sel && sel.id === id) {
-            const habiaFicha = !sel.editando;
+            const habiaFicha = Boolean(sel.fichaAbierta);
             this.estado.productoSeleccionado = null;
             this.actualizarModal();
             if (habiaFicha) this.emitirSeleccion(null);
@@ -748,7 +808,7 @@ class UcjcDescubrimiento extends HTMLElement {
       }
 
       const sel = this.estado.productoSeleccionado;
-      const habiaFicha = Boolean(sel && sel.id !== 'nuevo' && !sel.editando);
+      const habiaFicha = Boolean(sel && sel.id !== 'nuevo' && sel.fichaAbierta);
       this.estado.productoSeleccionado = null;
       this.actualizarModal();
       if (habiaFicha) this.emitirSeleccion(null);
@@ -857,7 +917,7 @@ class UcjcDescubrimiento extends HTMLElement {
         }
 
         const selAnterior = this.estado.productoSeleccionado;
-        const habiaFicha = Boolean(selAnterior && selAnterior.id !== 'nuevo' && !selAnterior.editando);
+        const habiaFicha = Boolean(selAnterior && selAnterior.id !== 'nuevo' && selAnterior.fichaAbierta);
         this.estado.productoSeleccionado = null;
         this.actualizarModal();
         if (habiaFicha) this.emitirSeleccion(null);
@@ -975,6 +1035,13 @@ class UcjcDescubrimiento extends HTMLElement {
       nombre: producto.nombre,
       precio: this.precioEnEuros(producto),
       cantidad: 1,
+    });
+    this.emitirEvento(EVENTO_ANADIR_AL_CARRITO_V2, {
+      productoId: producto.id,
+      nombre: producto.nombre,
+      precio: this.precioProducto(producto),
+      cantidad: 1,
+      moneda: this.estado.moneda,
     });
     this.mostrarAviso(producto, 'anadido');
   }

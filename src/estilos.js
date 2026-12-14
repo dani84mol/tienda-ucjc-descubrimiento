@@ -790,7 +790,7 @@ export const ESTILOS = `
   }
 
   /* ==========================================================
-     13. INDICADOR DE PRODUCTO EN CARRITO (carrito-cambiado@1)
+     13. INDICADOR DE PRODUCTO EN CARRITO (carrito-cambiado@1/@2)
      ========================================================== */
   .badge-carrito {
     position: absolute;
@@ -820,9 +820,9 @@ export const ESTILOS = `
   }
 
   .cabecera-fija {
-  position: sticky;
-  top: 0;
-  z-index: 10;
-  background: var(--ucjc-fondo, var(--ucjc-superficie, inherit));
-}
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    background: var(--ucjc-fog, #f6f7f9);
+  }
 `;

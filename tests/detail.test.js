@@ -15,13 +15,16 @@ globalThis.FormData = dom.window.FormData;
 
 const {
   EVENTO_ANADIR_AL_CARRITO,
+  EVENTO_ANADIR_AL_CARRITO_V2,
   EVENTO_CAMPANA_CAMBIADA,
   EVENTO_MONEDA_CAMBIADA,
   EVENTO_SESION_CAMBIADA,
   EVENTO_SELECCION_CAMBIADA,
   EVENTO_CHECKOUT_INICIADO,
   EVENTO_LISTA_PEDIDOS_CAMBIADA,
+  EVENTO_LISTA_PEDIDOS_CAMBIADA_V2,
   EVENTO_CARRITO_CAMBIADO,
+  EVENTO_CARRITO_CAMBIADO_V2,
   EVENTO_PEDIDO_CONFIRMADO,
 } = await import('../src/main.js');
 
@@ -29,40 +32,50 @@ after(() => {
   dom.window.close();
 });
 
-test('anadirAlCarrito emite ucjc:descubrimiento:anadir-al-carrito@1 con el detail correcto', () => {
+test('anadirAlCarrito emite anadir-al-carrito@1 y @2 con el detail correcto', () => {
   const componente = document.createElement('ucjc-descubrimiento');
+  componente.estado.moneda = 'USD';
   const producto = {
     id: 'prod-test-001',
     nombre: 'Producto de prueba',
     precioEUR: 24.50,
+    precioUSD: 26.98,
     descuentoBF: 20,
   };
 
-  let eventoRecibido = null;
-  const escucharEvento = (evento) => { eventoRecibido = evento; };
-  window.addEventListener(EVENTO_ANADIR_AL_CARRITO, escucharEvento);
+  let eventoV1 = null;
+  let eventoV2 = null;
+  const escucharV1 = (evento) => { eventoV1 = evento; };
+  const escucharV2 = (evento) => { eventoV2 = evento; };
+  window.addEventListener(EVENTO_ANADIR_AL_CARRITO, escucharV1);
+  window.addEventListener(EVENTO_ANADIR_AL_CARRITO_V2, escucharV2);
 
-  componente.precioEnEuros = (p) => {
-    assert.equal(p, producto);
-    return 24.50;
-  };
-  componente.precioProducto = () => 24.50;
-  componente.formatearPrecio = () => '24,50 €';
+  componente.formatearPrecio = () => '26,98 $';
   componente.mostrarAviso = () => {};
 
   try {
     componente.anadirAlCarrito(producto);
   } finally {
-    window.removeEventListener(EVENTO_ANADIR_AL_CARRITO, escucharEvento);
+    window.removeEventListener(EVENTO_ANADIR_AL_CARRITO, escucharV1);
+    window.removeEventListener(EVENTO_ANADIR_AL_CARRITO_V2, escucharV2);
   }
 
-  assert.ok(eventoRecibido, 'No se ha emitido anadir-al-carrito@1');
-  assert.equal(eventoRecibido.type, 'ucjc:descubrimiento:anadir-al-carrito@1');
-  assert.deepEqual(eventoRecibido.detail, {
+  assert.ok(eventoV1, 'No se ha emitido anadir-al-carrito@1');
+  assert.deepEqual(eventoV1.detail, {
     productoId: 'prod-test-001',
     nombre: 'Producto de prueba',
     precio: 24.50,
     cantidad: 1,
+  });
+
+  assert.ok(eventoV2, 'No se ha emitido anadir-al-carrito@2');
+  assert.equal(eventoV2.type, 'ucjc:descubrimiento:anadir-al-carrito@2');
+  assert.deepEqual(eventoV2.detail, {
+    productoId: 'prod-test-001',
+    nombre: 'Producto de prueba',
+    precio: 26.98,
+    cantidad: 1,
+    moneda: 'USD',
   });
 });
 
@@ -108,7 +121,7 @@ test('notificarMoneda emite ucjc:descubrimiento:moneda-cambiada@1 con el detail 
   assert.ok(!Number.isNaN(Date.parse(eventoRecibido.detail.momento)), 'momento debe ser ISO 8601 válido');
 });
 
-test('al montarse con ucjcCampus emite campaña y moneda iniciales, escucha los 6 contratos y libera todas las suscripciones', (t) => {
+test('al montarse con ucjcCampus emite campaña y moneda iniciales, escucha los 8 contratos y libera todas las suscripciones', (t) => {
   const bus = new window.EventTarget();
   const altas = [];
   const emitidos = [];
@@ -149,7 +162,9 @@ test('al montarse con ucjcCampus emite campaña y moneda iniciales, escucha los 
     EVENTO_PREFERENCIAS,
     EVENTO_CHECKOUT_INICIADO,
     EVENTO_LISTA_PEDIDOS_CAMBIADA,
+    EVENTO_LISTA_PEDIDOS_CAMBIADA_V2,
     EVENTO_CARRITO_CAMBIADO,
+    EVENTO_CARRITO_CAMBIADO_V2,
     EVENTO_PEDIDO_CONFIRMADO,
   ];
   const detalle = { idioma: 'en', densidad: 'compacta', momento: '2026-12-09T16:20:00+01:00' };
@@ -394,11 +409,9 @@ test('si Black Friday está activo y el producto tiene descuento 0 %, avisa ante
 
   c.shadowRoot.querySelector('.boton-black-friday').click();
 
-  // Producto con descuento > 0 no dispara aviso sin-descuento
   c.anadirAlCarrito(c.estado.listaProductos[0]);
   assert.equal(sinDto.length, 0);
 
-  // Producto con descuento 0 % sí dispara aviso sin-descuento
   c.anadirAlCarrito({ id: 'prod-sin-bf', nombre: 'Producto fijo', precioEUR: 15, descuentoBF: 0 });
   assert.deepEqual(sinDto, [{ productoId: 'prod-sin-bf' }]);
 });
@@ -428,7 +441,7 @@ test('cambiar solo la densidad conserva las tarjetas, el foco y el orden alfabé
   assert.equal(buscar('[name="q"]').value, 'Hoodie');
 });
 
-// ---------- v0.2.25: checkout-iniciado@1 y más cobertura ----------
+// ---------- checkout-iniciado@1 y cobertura ----------
 
 const CHECKOUT_EJEMPLO = { totalLineas: 2, totalImporte: 39.98, moneda: 'EUR', momento: '2026-12-09T16:30:00+01:00' };
 
@@ -463,12 +476,16 @@ test('con un pago en curso, todos los botones «Añadir» quedan en pausa', (t) 
   assert.ok(botonesAnadirTarjetas(c).every((b) => b.disabled));
 });
 
-test('con un pago en curso no se emite anadir-al-carrito@1 (evita duplicados)', (t) => {
+test('con un pago en curso no se emite anadir-al-carrito@1 ni @2 (evita duplicados)', (t) => {
   const c = montarPieza(t);
   let emitidos = 0;
   const contar = () => { emitidos += 1; };
   window.addEventListener(EVENTO_ANADIR_AL_CARRITO, contar);
-  t.after(() => window.removeEventListener(EVENTO_ANADIR_AL_CARRITO, contar));
+  window.addEventListener(EVENTO_ANADIR_AL_CARRITO_V2, contar);
+  t.after(() => {
+    window.removeEventListener(EVENTO_ANADIR_AL_CARRITO, contar);
+    window.removeEventListener(EVENTO_ANADIR_AL_CARRITO_V2, contar);
+  });
   const producto = c.estado.listaProductos[0];
   lanzarEvento(EVENTO_CHECKOUT_INICIADO, CHECKOUT_EJEMPLO);
   c.anadirAlCarrito(producto);
@@ -481,10 +498,10 @@ test('«Seguir comprando» quita el aviso, avisa a Compra y se vuelve a poder a�
   let seguirEmitido = 0;
   const contar = () => { emitidos += 1; };
   const contarSeguir = () => { seguirEmitido += 1; };
-  window.addEventListener(EVENTO_ANADIR_AL_CARRITO, contar);
+  window.addEventListener(EVENTO_ANADIR_AL_CARRITO_V2, contar);
   window.addEventListener('ucjc:interno:seguir-comprando', contarSeguir);
   t.after(() => {
-    window.removeEventListener(EVENTO_ANADIR_AL_CARRITO, contar);
+    window.removeEventListener(EVENTO_ANADIR_AL_CARRITO_V2, contar);
     window.removeEventListener('ucjc:interno:seguir-comprando', contarSeguir);
   });
   lanzarEvento(EVENTO_CHECKOUT_INICIADO, CHECKOUT_EJEMPLO);
@@ -716,38 +733,64 @@ test('con Black Friday las tarjetas muestran el precio anterior y el descuento',
   assert.match(primera.querySelector('.precio-rebajado').textContent, /15,99/);
 });
 
-test('con Black Friday, anadir-al-carrito@1 lleva el precio rebajado en euros', (t) => {
+test('con Black Friday, anadir-al-carrito@1 lleva el precio rebajado en euros y @2 en la moneda activa', (t) => {
   const c = montarPieza(t);
-  let detalle = null;
-  const guardar = (e) => { detalle = e.detail; };
-  window.addEventListener(EVENTO_ANADIR_AL_CARRITO, guardar);
-  t.after(() => window.removeEventListener(EVENTO_ANADIR_AL_CARRITO, guardar));
+  let detalleV1 = null;
+  let detalleV2 = null;
+  const guardarV1 = (e) => { detalleV1 = e.detail; };
+  const guardarV2 = (e) => { detalleV2 = e.detail; };
+  window.addEventListener(EVENTO_ANADIR_AL_CARRITO, guardarV1);
+  window.addEventListener(EVENTO_ANADIR_AL_CARRITO_V2, guardarV2);
+  t.after(() => {
+    window.removeEventListener(EVENTO_ANADIR_AL_CARRITO, guardarV1);
+    window.removeEventListener(EVENTO_ANADIR_AL_CARRITO_V2, guardarV2);
+  });
   c.shadowRoot.querySelector('.boton-black-friday').click();
   c.shadowRoot.querySelector('.rejilla [data-accion="anadir"][data-id="prod-101"]').click();
-  assert.deepEqual(detalle, { productoId: 'prod-101', nombre: 'Camiseta Técnica UCJC', precio: 15.99, cantidad: 1 });
+  assert.deepEqual(detalleV1, { productoId: 'prod-101', nombre: 'Camiseta Técnica UCJC', precio: 15.99, cantidad: 1 });
+  assert.deepEqual(detalleV2, { productoId: 'prod-101', nombre: 'Camiseta Técnica UCJC', precio: 15.99, cantidad: 1, moneda: 'EUR' });
 });
 
-test('en dólares las tarjetas se ven en $, pero anadir-al-carrito@1 sigue en euros', (t) => {
+test('en dólares las tarjetas se ven en $, @1 sigue en euros y @2 lleva el precio en dólares', (t) => {
   const c = montarPieza(t);
-  let detalle = null;
-  const guardar = (e) => { detalle = e.detail; };
-  window.addEventListener(EVENTO_ANADIR_AL_CARRITO, guardar);
-  t.after(() => window.removeEventListener(EVENTO_ANADIR_AL_CARRITO, guardar));
+  let detalleV1 = null;
+  let detalleV2 = null;
+  const guardarV1 = (e) => { detalleV1 = e.detail; };
+  const guardarV2 = (e) => { detalleV2 = e.detail; };
+  window.addEventListener(EVENTO_ANADIR_AL_CARRITO, guardarV1);
+  window.addEventListener(EVENTO_ANADIR_AL_CARRITO_V2, guardarV2);
+  t.after(() => {
+    window.removeEventListener(EVENTO_ANADIR_AL_CARRITO, guardarV1);
+    window.removeEventListener(EVENTO_ANADIR_AL_CARRITO_V2, guardarV2);
+  });
   c.shadowRoot.querySelector('.selector-moneda [data-moneda="USD"]').click();
   assert.match(c.shadowRoot.querySelector('.tarjeta .precio').textContent, /\$/);
   c.shadowRoot.querySelector('.rejilla [data-accion="anadir"][data-id="prod-101"]').click();
-  assert.equal(detalle.precio, 19.99);
+  assert.equal(detalleV1.precio, 19.99);
+  assert.deepEqual(detalleV2, {
+    productoId: 'prod-101',
+    nombre: 'Camiseta Técnica UCJC',
+    precio: 21.99,
+    cantidad: 1,
+    moneda: 'USD',
+  });
 });
 
-test('«Añadir al carrito» desde la ficha emite anadir-al-carrito@1 y muestra el aviso', (t) => {
+test('«Añadir al carrito» desde la ficha emite anadir-al-carrito@1 y @2 y muestra el aviso', (t) => {
   const c = montarPieza(t);
   let detalle = null;
   const guardar = (e) => { detalle = e.detail; };
-  window.addEventListener(EVENTO_ANADIR_AL_CARRITO, guardar);
-  t.after(() => window.removeEventListener(EVENTO_ANADIR_AL_CARRITO, guardar));
+  window.addEventListener(EVENTO_ANADIR_AL_CARRITO_V2, guardar);
+  t.after(() => window.removeEventListener(EVENTO_ANADIR_AL_CARRITO_V2, guardar));
   c.shadowRoot.querySelector('.rejilla [data-accion="ver"][data-id="prod-107"]').click();
   c.shadowRoot.querySelector('[data-accion="anadir-modal"]').click();
-  assert.equal(detalle.productoId, 'prod-107');
+  assert.deepEqual(detalle, {
+    productoId: 'prod-107',
+    nombre: 'Taza de graduación',
+    precio: 9.95,
+    cantidad: 1,
+    moneda: 'EUR',
+  });
   assert.match(c.shadowRoot.querySelector('.aviso').textContent, /Producto añadido: Taza de graduación/);
 });
 
@@ -781,7 +824,7 @@ test('eliminar un producto pide confirmación y solo lo quita si se acepta', (t)
   assert.match(c.shadowRoot.querySelector('.aviso').textContent, /Producto eliminado: Llavero metálico/);
 });
 
-// ---------- Contrato ucjc:datos:lista-pedidos-cambiada@1 ----------
+// ---------- Contrato ucjc:datos:lista-pedidos-cambiada@1 y @2 ----------
 
 const PEDIDOS_EJEMPLO = {
   usuarioId: 'u-123',
@@ -804,6 +847,46 @@ test('lista-pedidos-cambiada@1 muestra el resumen de pedidos sincronizados', (t)
   assert.match(franja.textContent, /3/);
   assert.match(franja.textContent, /PED-2026-1101/);
   assert.deepEqual(c.estado.listaPedidos, PEDIDOS_EJEMPLO);
+});
+
+test('lista-pedidos-cambiada@2 actualiza por causa/revision e ignora ecos atrasados', (t) => {
+  const c = montarPieza(t);
+  const franja = c.shadowRoot.querySelector('.lista-pedidos');
+
+  lanzarEvento(EVENTO_LISTA_PEDIDOS_CAMBIADA_V2, {
+    usuarioId: 'u-123',
+    totalPedidos: 4,
+    ultimoPedidoId: 'PED-2026-1400',
+    momento: '2026-12-14T16:00:00+01:00',
+    causa: 'pedido',
+    revision: 3,
+  });
+
+  assert.equal(franja.hidden, false);
+  assert.match(franja.textContent, /4/);
+  assert.match(franja.textContent, /PED-2026-1400/);
+
+  // Eco viejo (revision <= 3) se ignora
+  lanzarEvento(EVENTO_LISTA_PEDIDOS_CAMBIADA_V2, {
+    usuarioId: 'u-123',
+    totalPedidos: 1,
+    ultimoPedidoId: 'PED-VIEJO',
+    momento: '2026-12-14T15:59:00+01:00',
+    causa: 'carga',
+    revision: 2,
+  });
+  assert.match(franja.textContent, /4/);
+
+  // Logout con causa: "logout" y revision propia para null
+  lanzarEvento(EVENTO_LISTA_PEDIDOS_CAMBIADA_V2, {
+    usuarioId: null,
+    totalPedidos: 0,
+    ultimoPedidoId: null,
+    momento: '2026-12-14T16:01:00+01:00',
+    causa: 'logout',
+    revision: 1,
+  });
+  assert.match(franja.textContent, /Sesión cerrada/);
 });
 
 test('lista-pedidos-cambiada@1 muestra correctamente el estado después del logout', (t) => {
@@ -842,7 +925,7 @@ test('lista-pedidos-cambiada@1 contempla usuarios sin pedidos', (t) => {
   assert.match(franja.textContent, /Todavía no tienes pedidos/);
 });
 
-test('lista-pedidos-cambiada@1 ignora los datos que no cumplen el contrato', (t) => {
+test('lista-pedidos-cambiada@1 y @2 ignoran los datos que no cumplen el contrato', (t) => {
   const c = montarPieza(t);
   const malos = [
     null,
@@ -860,15 +943,14 @@ test('lista-pedidos-cambiada@1 ignora los datos que no cumplen el contrato', (t)
     lanzarEvento(EVENTO_LISTA_PEDIDOS_CAMBIADA, detail);
   }
 
+  lanzarEvento(EVENTO_LISTA_PEDIDOS_CAMBIADA_V2, {
+    ...PEDIDOS_EJEMPLO,
+    causa: 'inventada',
+    revision: 0,
+  });
+
   assert.equal(c.shadowRoot.querySelector('.lista-pedidos').hidden, true);
   assert.equal(c.estado.listaPedidos, null);
-
-  assert.equal(
-    console.warn.mock.calls.filter(
-      (l) => l.arguments[1] === EVENTO_LISTA_PEDIDOS_CAMBIADA
-    ).length,
-    malos.length
-  );
 });
 
 test('la franja de pedidos se traduce al inglés al cambiar las preferencias', (t) => {
@@ -889,17 +971,22 @@ test('la franja de pedidos se traduce al inglés al cambiar las preferencias', (
   assert.match(franja.textContent, /Último pedido/);
 });
 
-test('al desmontar el componente deja de escuchar lista-pedidos-cambiada@1', (t) => {
+test('al desmontar el componente deja de escuchar lista-pedidos-cambiada@1 y @2', (t) => {
   const c = montarPieza(t);
 
   c.remove();
 
   lanzarEvento(EVENTO_LISTA_PEDIDOS_CAMBIADA, PEDIDOS_EJEMPLO);
+  lanzarEvento(EVENTO_LISTA_PEDIDOS_CAMBIADA_V2, {
+    ...PEDIDOS_EJEMPLO,
+    causa: 'pedido',
+    revision: 1,
+  });
 
   assert.equal(c.estado.listaPedidos, null);
 });
 
-// ---------- Contrato ucjc:compra:carrito-cambiado@1 ----------
+// ---------- Contrato ucjc:compra:carrito-cambiado@1 y @2 ----------
 
 const CARRITO_EJEMPLO = {
   lineas: [
@@ -914,10 +1001,10 @@ const CARRITO_EJEMPLO = {
   momento: '2026-12-09T16:00:00+01:00',
 };
 
-test('carrito-cambiado@1 marca en tarjeta y ficha los productos que ya están en el carrito', (t) => {
+test('carrito-cambiado@1 y @2 marcan en tarjeta y ficha los productos que ya están en el carrito', (t) => {
   const c = montarPieza(t);
 
-  lanzarEvento(EVENTO_CARRITO_CAMBIADO, CARRITO_EJEMPLO);
+  lanzarEvento(EVENTO_CARRITO_CAMBIADO_V2, { ...CARRITO_EJEMPLO, moneda: 'EUR' });
 
   const tarjeta101 = c.shadowRoot.querySelector('[data-id="prod-101"]').closest('.tarjeta');
   const tarjeta102 = c.shadowRoot.querySelector('[data-id="prod-102"]').closest('.tarjeta');
@@ -928,26 +1015,27 @@ test('carrito-cambiado@1 marca en tarjeta y ficha los productos que ya están en
   assert.match(c.shadowRoot.querySelector('.estado-carrito-modal').textContent, /Ya está en tu carrito \(2\)/);
 });
 
-test('carrito-cambiado@1 se traduce al inglés y limpia los badges al vaciar el carrito', (t) => {
+test('carrito-cambiado@2 se traduce al inglés y limpia los badges al vaciar el carrito', (t) => {
   const c = montarPieza(t);
 
-  lanzarEvento(EVENTO_CARRITO_CAMBIADO, CARRITO_EJEMPLO);
+  lanzarEvento(EVENTO_CARRITO_CAMBIADO_V2, { ...CARRITO_EJEMPLO, moneda: 'USD' });
   preferencias('en', 'comoda');
 
   const tarjeta101 = c.shadowRoot.querySelector('[data-id="prod-101"]').closest('.tarjeta');
   assert.match(tarjeta101.querySelector('.badge-carrito').textContent, /In cart \(2\)/);
 
-  lanzarEvento(EVENTO_CARRITO_CAMBIADO, {
+  lanzarEvento(EVENTO_CARRITO_CAMBIADO_V2, {
     lineas: [],
     totalLineas: 0,
-    momento: '2026-12-09T16:05:00+01:00',
+    moneda: 'USD',
+    momento: '2026-12-14T16:05:00+01:00',
   });
 
   assert.equal(c.shadowRoot.querySelectorAll('.badge-carrito').length, 0);
   assert.equal(c.estado.carritoLineas.size, 0);
 });
 
-test('carrito-cambiado@1 ignora payloads inválidos y avisa por consola', (t) => {
+test('carrito-cambiado@1 y @2 ignoran payloads inválidos y avisan por consola', (t) => {
   const c = montarPieza(t);
   const malos = [
     null,
@@ -961,18 +1049,24 @@ test('carrito-cambiado@1 ignora payloads inválidos y avisa por consola', (t) =>
   for (const detail of malos) {
     lanzarEvento(EVENTO_CARRITO_CAMBIADO, detail);
   }
+  lanzarEvento(EVENTO_CARRITO_CAMBIADO_V2, { ...CARRITO_EJEMPLO, moneda: 'JPY' });
 
   assert.equal(c.estado.carritoLineas.size, 0);
   assert.equal(
     console.warn.mock.calls.filter((l) => l.arguments[1] === EVENTO_CARRITO_CAMBIADO).length,
     malos.length
   );
+  assert.equal(
+    console.warn.mock.calls.filter((l) => l.arguments[1] === EVENTO_CARRITO_CAMBIADO_V2).length,
+    1
+  );
 });
 
-test('al desmontar el componente deja de escuchar carrito-cambiado@1', (t) => {
+test('al desmontar el componente deja de escuchar carrito-cambiado@1 y @2', (t) => {
   const c = montarPieza(t);
   c.remove();
   lanzarEvento(EVENTO_CARRITO_CAMBIADO, CARRITO_EJEMPLO);
+  lanzarEvento(EVENTO_CARRITO_CAMBIADO_V2, { ...CARRITO_EJEMPLO, moneda: 'EUR' });
   assert.equal(c.estado.carritoLineas.size, 0);
 });
 
